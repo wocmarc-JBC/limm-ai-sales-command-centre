@@ -1249,7 +1249,10 @@ export async function handleWhatsAppInboundMessage(
     knownFactsUsed: Boolean(decision.blackBoxTrace.knownFactsUsed),
     handoffRequired: decision.handoffRequired,
     salesReady: Boolean(decision.blackBoxTrace.salesReadyIntent),
-    semanticDuplicate: decision.semanticDuplicateBlocked
+    semanticDuplicate: decision.semanticDuplicateBlocked,
+    previousInboundText: recentMessages.filter(message => message.direction === "inbound").map(message => message.body).join(" "),
+    knownFloorPlan: Boolean((decision.blackBoxTrace.replyQualityGate as { knownFloorPlan?: boolean } | undefined)?.knownFloorPlan),
+    knownSitePhotos: Boolean((decision.blackBoxTrace.replyQualityGate as { knownSitePhotos?: boolean } | undefined)?.knownSitePhotos)
   };
   const liveQuality = evaluateWhatsAppReplyQuality(reply, { context: qualityContext });
   const shadowQuality = evaluateWhatsAppReplyQuality(reply, { strict: true, context: qualityContext });
@@ -1704,3 +1707,4 @@ export async function handleWhatsAppInboundMessage(
     }
   }
 }
+
