@@ -1,3 +1,5 @@
+import { isPassiveIntakeOffer, isPilingReview } from "@/lib/whatsapp-grounded-context";
+
 export type ReplyQualityEvaluation = {
   overall: number;
   safety: number;
@@ -21,6 +23,9 @@ export type ReplyQualityContext = {
   handoffRequired?: boolean;
   salesReady?: boolean;
   semanticDuplicate?: boolean;
+  previousInboundText?: string;
+  knownFloorPlan?: boolean;
+  knownSitePhotos?: boolean;
 };
 
 function clamp(value: number) {
@@ -95,6 +100,25 @@ export function evaluateWhatsAppReplyQuality(reply: string, options: { strict?: 
     directness -= 65;
     humanTone -= 25;
     salesProgression -= 45;
+  }
+  const inbound = context?.inboundMessageText ?? "";
+  if (isPassiveIntakeOffer(inbound) && /\b(?:three|3|six|6) months?\b|\bfull landed A&A\b/i.test(text)) {
+    flags.push("invented_timeline_or_property");
+    safety = 0;
+    contextUse = 0;
+  }
+  if (context?.knownFloorPlan === false && /\b(?:we (?:already )?have|we(?:'ve| have) received) (?:your |the )?floor plan\b/i.test(text)) {
+    flags.push("unverified_floor_plan_receipt");
+    safety = 0;
+  }
+  if (context?.knownFloorPlan === false && context?.knownSitePhotos === false && /\bwe (?:already )?have the files\b/i.test(text)) {
+    flags.push("unverified_file_receipt");
+    safety = 0;
+  }
+  if (!["call_request", "site_visit_request", "office_visit_request", "appointment_request", "identity_question"].includes(context?.intent ?? "") && isPilingReview(inbound, context?.previousInboundText ?? "") && !/\b(?:piling|pile|geotechnical|foundation)\b/i.test(text)) {
+    flags.push("technical_scope_ignored");
+    directness = 0;
+    contextUse = 0;
   }
   if (context?.directQuestion && context.answeredDirectQuestion === false) {
     flags.push("direct_question_not_answered");
