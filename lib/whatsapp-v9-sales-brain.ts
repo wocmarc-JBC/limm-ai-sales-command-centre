@@ -1,4 +1,5 @@
 import type { Lead, LeadMessage } from "@/lib/types";
+import { attachmentEvidence, fileClaim, isPassiveIntakeOffer, isExplicitTimelineQuestion } from "@/lib/whatsapp-grounded-context";
 import {
   findCarpentryDemoQaItem,
   isCarpentryDemoKnowledgeTrigger,
@@ -293,7 +294,7 @@ function markDoNotAsk(memory: V9SalesMemory, key: string) {
   memory.do_not_ask_again[key] = true;
 }
 
-function applyTextFacts(memory: V9SalesMemory, text: string, source: "current" | "previous") {
+function applyTextFacts(memory: V9SalesMemory, text: string) {
   const normalized = normalize(text);
   if (!normalized) return;
 
@@ -314,6 +315,8 @@ function applyTextFacts(memory: V9SalesMemory, text: string, source: "current" |
     memory.flat_type = `${chineseFlatMatch[1]}-room flat`;
     memory.property_type ||= "HDB";
   }
+  if (/\b(?:micropiles?|micro\s*piles?|piling|driven piles?)\b/i.test(text)) memory.scope_summary = appendUnique(memory.scope_summary, "piling / foundation works");
+  if (/\b(?:reconstruction|reconstruct|rebuild)\b/i.test(text)) memory.scope_summary = appendUnique(memory.scope_summary, "reconstruction");
   if (has(normalized, /\ba\s*&\s*a\b|\ba\s+a\b|\baa\b|\baddition\b|\balteration\b|\bextension\b|\bextend\b/)) memory.project_type = "landed A&A";
   if (has(normalized, /\bfull work\b|\bfull works\b|\bfull reno\b|\bfull renovation\b|\bwhole house\b|\bwhole-house\b|\bwhole unit\b|\bentire house\b|\u5168\u5c4b|\u6574\u5c4b/)) {
     memory.scope_summary = appendUnique(memory.scope_summary, "full renovation");
@@ -332,18 +335,16 @@ function applyTextFacts(memory: V9SalesMemory, text: string, source: "current" |
 
   const addressMatch = text.match(/\b(?:\d{1,4}\s+[A-Za-z][A-Za-z\s.'-]{2,}\s+(?:Road|Rd|Street|St|Avenue|Ave|Drive|Dr|Lane|Ln|Crescent|Close|Way|Place|Terrace|Walk))\b/i);
   if (addressMatch) memory.address = addressMatch[0].trim();
-  const postalMatch = text.match(/\bSingapore\s*(\d{6})\b|\bpostal\s*(\d{6})\b|\b(\d{6})\b/i);
+  const postalMatch = text.match(/\bSingapore\s*(\d{6})\b|\bpostal(?: code)?\s*(?:is\s*)?[:#]?\s*(\d{6})\b|^\s*(\d{6})\s*$/i);
   if (postalMatch) memory.postal_code = (postalMatch[1] || postalMatch[2] || postalMatch[3] || "").trim();
 
-  if (has(normalized, /\bfloor\s*plan\b|\bfloorplan\b|\blayout\b|\bdrawing\b|\bplan attached\b|\bfile already sent\b|\bfloorplan already sent\b|\bfloor plan already sent\b|\bfloor.{0,20}sent\b|\bi already sent floor\b/)) {
-    memory.floor_plan_status = source === "current" && has(normalized, /\balready\b|\bsent\b/) ? "client_claimed_sent" : "received";
+  if (fileClaim(text, "plan") && memory.floor_plan_status !== "received") {
+    memory.floor_plan_status = "client_claimed_sent";
     markDoNotAsk(memory, "floor_plan");
-    memory.correction_history = appendArrayUnique(memory.correction_history, "floor_plan_received_or_claimed");
   }
-  if (has(normalized, /\bsite photo\b|\bsite photos\b|\bphoto already\b|\bphotos already\b|\bphotos?.{0,25}(?:sent|been sent|attached)\b|\bi sent the photos\b|\bimage attached\b|\bsite picture\b|\bpicture\b|\bimage\b/)) {
-    memory.site_photo_status = source === "current" && has(normalized, /\balready\b|\bsent\b/) ? "client_claimed_sent" : "received";
+  if (fileClaim(text, "photo") && memory.site_photo_status !== "received") {
+    memory.site_photo_status = "client_claimed_sent";
     markDoNotAsk(memory, "site_photos");
-    memory.correction_history = appendArrayUnique(memory.correction_history, "site_photos_received_or_claimed");
   }
   if (has(normalized, /\bdesign reference\b|\breference image\b|\bref image\b|\bmodern luxury\b|\bresort style\b|\bjapandi\b|\bminimalist\b|\bcontemporary\b/)) {
     memory.design_reference_status = "provided";
@@ -357,10 +358,10 @@ function applyTextFacts(memory: V9SalesMemory, text: string, source: "current" |
     markDoNotAsk(memory, "design_references");
   }
 
-  if (has(normalized, /\bbudget\b|\bmy budget\b|\bexpectation\b/)) memory.budget_expectation = "client_provided";
+  if (!isPassiveIntakeOffer(text) && has(normalized, /\bbudget\b|\bmy budget\b|\bexpectation\b/)) memory.budget_expectation = "client_provided";
   if (has(normalized, /\bkey collection\b|\bkey collect\b|\bmove in\b|\bmove-in\b/)) memory.key_collection = "client_provided";
   if (has(normalized, /\basap\b|\bas soon as possible\b|\burgent(?:ly)?\b/)) memory.timeline_expectation = "ASAP";
-  if (has(normalized, /\bmonth\b|\bweek\b|\bcny\b|\bbefore christmas\b|\btimeline\b|\bfinish\b|\bcomplete\b/)) memory.timeline_expectation = appendUnique(memory.timeline_expectation, text.trim().slice(0, 80));
+  if (!isPassiveIntakeOffer(text) && has(normalized, /\bmonth\b|\bweek\b|\bcny\b|\bbefore christmas\b|\btimeline\b|\bfinish\b|\bcomplete\b/)) memory.timeline_expectation = appendUnique(memory.timeline_expectation, text.trim().slice(0, 80));
 
   if (has(normalized, /\b1 kid\b|\bkid\b|\bchild\b|\bchildren\b/)) memory.children = "yes";
   if (has(normalized, /\bno elder\b|\bno elders\b|\bno elderly\b/)) memory.elderly = "no";
@@ -424,10 +425,15 @@ function detectFrustration(normalized: string) {
 function deriveMemory(input: V9WhatsAppSalesBrainInput) {
   const memory = initialMemory(input);
   const currentText = `${input.inboundMessageText} ${input.inboundMessageType}`.trim();
-  for (const text of previousInbound(input.previousMessages)) applyTextFacts(memory, text, "previous");
-  applyTextFacts(memory, currentText, "current");
+  for (const text of previousInbound(input.previousMessages)) applyTextFacts(memory, text);
+  for (const message of input.previousMessages.filter(message => message.direction === "inbound")) {
+    const files = attachmentEvidence(message);
+    if (files.plan) { memory.floor_plan_status = "received"; markDoNotAsk(memory, "floor_plan"); }
+    if (files.photo) { memory.site_photo_status = "received"; markDoNotAsk(memory, "site_photos"); }
+  }
+  applyTextFacts(memory, currentText);
   const currentType = input.inboundMessageType.toLowerCase();
-  if (currentType === "image") {
+  if (currentType === "image" && /\bsite (?:photo|picture|image)s?\b/i.test(input.inboundMessageText)) {
     memory.site_photo_status = "received";
     markDoNotAsk(memory, "site_photos");
   }
@@ -441,7 +447,7 @@ function deriveMemory(input: V9WhatsAppSalesBrainInput) {
     markDoNotAsk(memory, "floor_plan");
   }
   memory.last_bot_replies = [...previousOutbound(input.previousMessages), ...memory.last_bot_replies].slice(0, 5);
-  memory.first_touch_reply_sent = memory.first_touch_reply_sent || memory.last_bot_replies.some(isFirstTouchReplyText);
+  memory.first_touch_reply_sent = memory.first_touch_reply_sent || memory.last_bot_replies.some(reply => Boolean(reply.trim()));
   const seriousSignals = [
     memory.property_type === "landed",
     /a&a|landed/i.test(memory.project_type),
@@ -469,7 +475,7 @@ function detectIntent(input: V9WhatsAppSalesBrainInput, memory: V9SalesMemory) {
   if (has(text, /\bsite visit\b|\bsite review\b|\bcan you come down\b|\b(?:someone|a person|your team) (?:can )?(?:come down|visit)\b|\bcome (?:down|over)(?: to)? (?:the |my )?(?:site|house|home|unit|place)\b|\bvisit (?:the |my )?(?:site|house|home|unit|place)\b|\binspect (?:the |my )?(?:site|house|home|unit|place)\b/)) return "site_visit_request";
   if (has(text, /\bhow much\b|\bprice\b|\bbudget how\b|\bestimate\b|\brough cost\b|\broughly\b|\bpackage\b|多少钱/)) return "price_question";
   if (has(text, /\bso .*cannot finish\b|\bcannot finish\b/)) return "timeline_followup";
-  if (has(text, /\bstart\s+(?:tomorrow|tmr|tonight|this week|next week)\b|\bfinish\b|\bcomplete\b|\btimeline\b|\bhow long\b|\b\d+\s*months?\b|\b\d+\s*weeks?\b/)) {
+  if (!isPassiveIntakeOffer(input.inboundMessageText) && isExplicitTimelineQuestion(input.inboundMessageText)) {
     if (has(text, /\bcondo\b/) && memory.property_type && memory.property_type !== "condo") return "hypothetical_timeline";
     return "timeline_question";
   }
@@ -538,7 +544,7 @@ function nextUsefulInfoSentence(memory: V9SalesMemory, options: { allowQuestion?
   if (!["provided", "received", "client_claimed_sent"].includes(memory.design_reference_status) && !memory.do_not_ask_again.design_references) missing.push("design references");
   if (!memory.address && !memory.postal_code && !memory.do_not_ask_again.address) missing.push("property area/address");
   if (!missing.length) return "The team can review the details already shared and advise the next step.";
-  const prefix = memory.floor_plan_status === "received" || memory.floor_plan_status === "client_claimed_sent"
+  const prefix = memory.floor_plan_status === "received"
     ? "We've received the floor plan, so"
     : "To help the team review properly,";
   const ask = `${prefix} ${joinList(missing)} would be useful next.`;
@@ -1669,3 +1675,4 @@ export function buildV9WhatsAppSalesBrainDecision(input: V9WhatsAppSalesBrainInp
     noSilenceGuardResult: burstThrottle.burstIntakeSuppressed ? "intentional_no_reply" : final.noSilenceGuardResult
   };
 }
+

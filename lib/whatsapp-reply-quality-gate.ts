@@ -1,4 +1,5 @@
 import type { Lead, LeadMessage } from "@/lib/types";
+import { attachmentEvidence, isPassiveIntakeOffer, isExplicitTimelineQuestion, isPilingReview, pilingSpecs } from "@/lib/whatsapp-grounded-context";
 import {
   composeReferralAwareFirstTouchReply,
   getWhatsAppReferralContext
@@ -52,39 +53,8 @@ function inboundHistory(messages: LeadMessage[]) {
     .join("\n");
 }
 
-function leadContext(lead: Lead) {
-  const intake = lead.intakeProfile;
-  return [
-    lead.propertyType,
-    lead.projectAddress,
-    lead.postalCode,
-    lead.scopeSummary,
-    lead.serviceType,
-    intake?.propertyType,
-    intake?.propertyAreaOrAddress,
-    intake?.scopeOfWork,
-    intake?.floorPlanStatus,
-    intake?.sitePhotosStatus,
-    intake?.budgetExpectation,
-    intake?.timeline,
-    intake?.keyCollectionDate,
-    intake?.preferredMeetingTiming,
-    intake?.occupants,
-    intake?.helper,
-    intake?.pets
-  ].filter(Boolean).map(String).join(" ");
-}
-
 function detectsFrustration(text: string) {
   return /\b(?:wtf|stupid|nonsense|shit|already told you|why (?:do )?you keep repeating|why ask again|you asked already|are you blind|floorplan already sent|floor plan already sent|photos already (?:sent|have been sent))\b|\?\?\?/.test(text);
-}
-
-function detectsFloorPlan(text: string) {
-  return /floor\s*plan|floorplan|layout drawing|drawing attached|plan attached|document.*(?:plan|layout)|(?:plan|floorplan).*(?:sent|received|uploaded|attached)/.test(text);
-}
-
-function detectsSitePhotos(text: string) {
-  return /site photo|site photos|photos?.*(?:sent|received|uploaded|attached)|image.*(?:sent|received|uploaded|attached)|message type image|image\/jpeg|image\/png/.test(text);
 }
 
 function isPriceQuestion(text: string) {
@@ -131,8 +101,8 @@ function directAnswer(input: {
     return { reply: `We can assess the wall hacking, but we cannot confirm it from a photo alone. ${evidence} Which wall are you planning to remove?`, reason: "answer_first_override", handoffRequired: false };
   }
 
-  if (intent === "timeline_question" || intent === "timeline_followup" || /\b\d+\s*months?.*(?:finish|complete)|(?:finish|complete).*\b\d+\s*months?/.test(text)) {
-    return { reply: "Three months may be possible for some renovation scopes, but it can be tight for a full landed A&A project. It depends on approvals, structural work, material lead times and the final scope. Is the deadline tied to your move-in date?", reason: "answer_first_override", handoffRequired: false };
+  if (isExplicitTimelineQuestion(text)) {
+    return { reply: "The timeline depends on the actual scope, site conditions, approvals if needed and material lead times. We can work out a realistic programme once those details are reviewed. Do you have a target completion date?", reason: "grounded_timeline_answer", handoffRequired: false };
   }
 
   if (/\b(?:appointment|meeting|meet|appt|office visit)\b/.test(text)) {
@@ -213,9 +183,10 @@ export function improveWhatsAppReplyQuality(input: {
   previousMessages: LeadMessage[];
 }): WhatsAppReplyQualityGateResult {
   const inbound = normalize(input.inboundMessageText);
-  const history = normalize(`${inboundHistory(input.previousMessages)} ${leadContext(input.lead)}`);
-  const knownFloorPlan = detectsFloorPlan(history) || normalize(input.lead.intakeProfile?.floorPlanStatus).includes("received");
-  const knownSitePhotos = detectsSitePhotos(history) || normalize(input.lead.intakeProfile?.sitePhotosStatus).includes("received");
+  const inboundMessages = input.previousMessages.filter(message => message.direction === "inbound");
+  const evidence = inboundMessages.map(attachmentEvidence);
+  const knownFloorPlan = evidence.some(item => item.plan);
+  const knownSitePhotos = evidence.some(item => item.photo);
   const repeatedPriceCount = isPriceQuestion(inbound) ? repeatedQuestionCount(input.previousMessages, isPriceQuestion) : 0;
 
   if (detectsFrustration(inbound)) {
@@ -237,6 +208,24 @@ export function improveWhatsAppReplyQuality(input: {
       questionCount: 0,
       knownFloorPlan,
       knownSitePhotos
+    };
+  }
+
+  const grounded = isPassiveIntakeOffer(input.inboundMessageText)
+    ? { reply: input.lead.propertyType && input.lead.scopeSummary
+      ? "Thanks for sharing the project details. Please send the floor plan and any relevant photos when convenient; they will help us review the scope."
+      : "Hi, thanks for reaching out to LIMM Works. You can share the floor plan and site photos here when ready. What type of property and renovation works are you planning?", reason: "grounded_initial_project_review", handoffRequired: false }
+    : !["call_request", "site_visit_request", "office_visit_request", "appointment_request", "identity_question"].includes(input.intent) && isPilingReview(input.inboundMessageText, inboundHistory(input.previousMessages))
+      ? { reply: input.previousMessages.some(message => message.direction === "outbound" && /soil investigation|itemised piling quotation/i.test(message.body))
+          ? "Thanks for following up. We should compare the piling quotations on the same scope, including mobilisation, testing and any exclusions. Marcus and the team need to review the itemised breakdown before advising on cost."
+          : `Thanks for the details. We can review the quotation for the ${pilingSpecs(input.inboundMessageText + " " + inboundHistory(input.previousMessages))} you mentioned against the actual scope, including mobilisation, installation and testing. Could you share the itemised quotation, engineer's piling layout and soil investigation report if available?`, reason: "technical_piling_review", handoffRequired: true }
+      : null;
+  if (grounded) {
+    return {
+      replyText: grounded.reply, rewritten: true, reason: grounded.reason,
+      handoffRequired: grounded.handoffRequired, answeredDirectQuestion: true,
+      askedNextBestQuestion: countQuestions(grounded.reply) === 1,
+      questionCount: countQuestions(grounded.reply), knownFloorPlan, knownSitePhotos
     };
   }
 
@@ -302,3 +291,4 @@ export function improveWhatsAppReplyQuality(input: {
     tradeKnowledgeTrade: tradeKnowledge?.trade
   };
 }
+

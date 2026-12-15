@@ -129,8 +129,8 @@ function normalizeText(text: string) {
 }
 
 function normalizePostal(value: string) {
-  const match = value.match(/\b(\d{6})\b/);
-  return match?.[1] ?? "";
+  const match = value.match(/(?:\b(?:Singapore|postal(?:\s+code)?|postcode)\s*(?:is\s*)?[:#]?\s*|^\s*)(\d{6})\b|\b(?:S\(\s*)(\d{6})\)/i);
+  return match?.[1] ?? match?.[2] ?? "";
 }
 
 function normalizeMessageText(message: LeadMessage) {
@@ -212,9 +212,8 @@ function detectArea(text: string, source?: ExtractSource): LeadFactValue<string>
 function detectAddress(text: string, source?: ExtractSource): LeadFactValue<string> {
   const cleaned = normalizeText(text);
   const patterns = [
-    /\b(?:address|place|site|unit|house)\s*(?:is|at|:)?\s*([^.!?\n]*(?:road|rd|street|st|avenue|ave|drive|dr|lane|ln|terrace|crescent|close|walk|way|lorong|jalan|place|pl|view|rise|heights|gardens|cres)[^.!?\n]*)/i,
-    /\b(?:at|near)\s+([^.!?\n]*(?:road|rd|street|st|avenue|ave|drive|dr|lane|ln|terrace|crescent|close|walk|way|lorong|jalan|place|pl|view|rise|heights|gardens|cres)[^.!?\n]*)/i,
-    /\b(\d{1,4}[A-Za-z]?\s+[^.!?\n]*(?:road|rd|street|st|avenue|ave|drive|dr|lane|ln|terrace|crescent|close|walk|way|lorong|jalan|place|pl|view|rise|heights|gardens|cres)[^.!?\n]*)/i
+    /\b(\d{1,4}[A-Za-z]?\s+(?:[A-Za-z][A-Za-z.'-]*\s+){1,7}(?:Road|Rd|Street|St|Avenue|Ave|Drive|Dr|Lane|Ln|Terrace|Crescent|Close|Walk|Way|Place|View|Rise|Heights|Gardens|Cres))\b/i,
+    /\b(\d{1,4}[A-Za-z]?\s+(?:Jalan|Lorong)\s+(?:[A-Za-z][A-Za-z.'-]*(?:\s+[A-Za-z][A-Za-z.'-]*){0,4}|\d{1,2}\s+[A-Za-z]+))\b/i,
   ];
   for (const pattern of patterns) {
     const match = cleaned.match(pattern);
@@ -234,6 +233,8 @@ function detectScope(text: string, source?: ExtractSource): LeadFactValue<string
   const scopes: string[] = [];
   const pairs: Array<[RegExp, string]> = [
     [/\ba&a|addition|alteration|extension|extend\b/i, "landed A&A / extension"],
+    [/\b(?:micropiles?|micro\s*piles?|piling|driven piles?)\b/i, "piling / foundation works"],
+    [/\b(?:reconstruction|reconstruct|rebuild)\b/i, "reconstruction"],
     [/\bfull (?:house|home|landed|condo)?\s*renovation|renovate (?:my )?(?:landed|house|condo|home)\b/i, "renovation"],
     [/\bkitchen|wet kitchen|dry kitchen\b/i, "kitchen"],
     [/\bbathroom|toilet\b/i, "bathroom"],
@@ -258,9 +259,9 @@ function detectFileFacts(text: string, source?: ExtractSource) {
   const mimeType = String(source?.mimeType ?? "").toLowerCase();
   const evidenceText = [lower, filename, mimeType].join(" ");
   const documentOrImage = messageType === "image" || messageType === "document" || mimeType.startsWith("image/") || /pdf|document/.test(mimeType);
-  const floorPlan = /\bfloor\s*plan|floorplan|layout|drawing|plan\b/.test(evidenceText) || (documentOrImage && /\bdesign|layout|drawing|renovat|a&a|landed|plan\b/.test(evidenceText));
-  const photo = /\bsite photo|photo|photos|image|picture|pic\b/.test(evidenceText) || (messageType === "image" && !floorPlan);
-  const reference = /\breference|design ideas|design theme|moodboard|inspiration|concept\b/.test(evidenceText);
+  const floorPlan = documentOrImage && /\b(?:floor\s*plan|floorplan|layout drawing|piling plan|drawing)\b/.test(evidenceText);
+  const photo = documentOrImage && !floorPlan && /\bsite (?:photo|photos|image|picture|pic)\b/.test(evidenceText);
+  const reference = documentOrImage && /\b(?:reference|design ideas|design theme|moodboard|inspiration|concept)\b/.test(evidenceText);
   return {
     floorPlanReceived: fact(Boolean(floorPlan), floorPlan ? "high" : "none", source),
     sitePhotosReceived: fact(Boolean(photo), photo ? "medium" : "none", source),
@@ -503,3 +504,4 @@ export function leadFactsLocationLabel(status: LeadFactsLocationStatus) {
     conflict: "Location conflict"
   }[status];
 }
+
