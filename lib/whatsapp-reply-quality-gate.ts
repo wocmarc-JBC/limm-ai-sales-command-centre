@@ -217,8 +217,8 @@ export function improveWhatsAppReplyQuality(input: {
       : "Hi, thanks for reaching out to LIMM Works. You can share the floor plan and site photos here when ready. What type of property and renovation works are you planning?", reason: "grounded_initial_project_review", handoffRequired: false }
     : !["call_request", "site_visit_request", "office_visit_request", "appointment_request", "identity_question"].includes(input.intent) && isPilingReview(input.inboundMessageText, inboundHistory(input.previousMessages))
       ? { reply: input.previousMessages.some(message => message.direction === "outbound" && /soil investigation|itemised piling quotation/i.test(message.body))
-          ? "Understood. We should compare the piling quotations on the same scope, including mobilisation, testing and any exclusions. Marcus and the team need to review the itemised breakdown before advising on cost."
-          : `For the ${pilingSpecs(input.inboundMessageText + " " + inboundHistory(input.previousMessages))} you mentioned, we should compare quotations on the same scope, including mobilisation, installation and testing. Could you share the itemised quotation, engineer's piling layout and soil investigation report if available?`, reason: "technical_piling_review", handoffRequired: true }
+          ? "Thanks for following up. We should compare the piling quotations on the same scope, including mobilisation, testing and any exclusions. Marcus and the team need to review the itemised breakdown before advising on cost."
+          : `Thanks for the details. We can review the quotation for the ${pilingSpecs(input.inboundMessageText + " " + inboundHistory(input.previousMessages))} you mentioned against the actual scope, including mobilisation, installation and testing. Could you share the itemised quotation, engineer's piling layout and soil investigation report if available?`, reason: "technical_piling_review", handoffRequired: true }
       : null;
   if (grounded) {
     return {
