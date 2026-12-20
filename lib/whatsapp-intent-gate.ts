@@ -1,7 +1,8 @@
+import { senderEvidence, SENDER_ROLE_VERSION, type SenderDesk } from "@/lib/whatsapp-sender-role";
 import type { Lead, LeadMessage } from "@/lib/types";
 
-export const WHATSAPP_INTENT_GATE_VERSION = "v10.2.0";
-export const WHATSAPP_INTENT_GATE_RULE_VERSION = "v10_2_0_intent_gate_rules_1";
+export const WHATSAPP_INTENT_GATE_VERSION = "v10.3.0-sender-role";
+export const WHATSAPP_INTENT_GATE_RULE_VERSION = SENDER_ROLE_VERSION;
 export const WHATSAPP_INTENT_CONTEXT_MESSAGE_LIMIT = 10;
 
 export type ConversationIntent =
@@ -62,6 +63,7 @@ export type NormalizedInboundContent = {
 };
 
 export type IntentGateDecision = LeadEligibilityDecision & {
+  deskSection?: SenderDesk;
   primaryIntent: ConversationIntent;
   conversationIntent: ConversationIntent;
   confidence: number;
@@ -113,7 +115,7 @@ const RECRUITMENT_ACKNOWLEDGEMENT =
   "Thanks for your interest in LIMM Works. We’ll keep your message for the team to review.";
 
 const NEUTRAL_CLARIFICATION =
-  "Hi, you’ve reached LIMM Works. Are you enquiring about a renovation project, an existing project, or something else?";
+  "Hi, you’ve reached LIMM Works. Do you need help with a project, or are you offering services or materials?";
 
 const EXISTING_CLIENT_ACKNOWLEDGEMENT =
   "Thanks, noted. I’ll pass this to the project team to review and follow up.";
@@ -213,7 +215,7 @@ function isExistingClient(lead?: Lead | null) {
 
 function hasStrongRenovationSignal(text: string, messageType: string) {
   if (["image", "document", "video"].includes(messageType) && /floor plan|floorplan|layout|site photo|renovation|kitchen|bathroom|toilet|carpentry/.test(text)) return true;
-  return /\b(?:hdb|bto|condo|landed|terrace|semi d|bungalow|commercial unit|office renovation|renovat(?:e|ion)|reno|a\s*&?\s*a|addition|alteration|extension|kitchen|bathroom|toilet|carpentry|wardrobe|cabinet|hack(?:ing)?|floor plan|floorplan|site visit|interior design)\b|\u88c5\u4fee|\u5168\u5c4b|\u6574\u5c4b/.test(text);
+  return /\b(?:hdb|bto|condo|landed|terrace|semi d|bungalow|walk ?up apartment|commercial unit|office renovation|renovat(?:e|ion)|reno|a\s*&?\s*a|addition|alteration|extension|kitchen|bathroom|toilet|carpentry|wardrobe|cabinet|hack(?:ing)?|floor plan|floorplan|site visit|interior design)\b|\u88c5\u4fee|\u5168\u5c4b|\u6574\u5c4b/.test(text);
 }
 
 function hasExistingProjectSignal(text: string) {
@@ -248,7 +250,7 @@ function hasWrongNumberOrGeneralSignal(text: string) {
 }
 
 function hasOptOutSignal(text: string) {
-  return /\b(?:stop messaging|stop contacting|do not contact|don't contact|unsubscribe|remove my number)\b/.test(text);
+  return /^(?:stop|stop please|please stop|no more messages)[? ]*$|别再联系|不要联系|不要再发/.test(text) || /\b(?:stop messaging|stop contacting|do not contact|don t contact|dont contact|unsubscribe|remove my number|opt out)\b/.test(text);
 }
 
 function isGreetingOrBusinessPing(text: string) {
@@ -259,21 +261,10 @@ function isShortLeadFact(text: string) {
   return /^(?:hdb|bto|condo|landed|terrace|semi d|bungalow|commercial|office|[1-5]\s*(?:(?:room|rm)(?:\s+flat)?|flat)?|full work|full works|full reno|full renovation|kitchen|bathroom|toilet|carpentry|a\s*&?\s*a|aa|\u5168\u5c4b\u88c5\u4fee|[1-5]\s*\u623f)$/.test(text);
 }
 
-function hasActiveSalesConversationContext(content: NormalizedInboundContent, lead?: Lead | null) {
-  if (
-    lead?.conversationIntent === "genuine_new_renovation_lead" ||
-    lead?.conversationRoute === "sales_lead" ||
-    lead?.leadEligible === true ||
-    (
-      lead?.leadEligible !== false &&
-      lead?.leadCategory !== "Low Fit" &&
-      (lead?.leadScore ?? 0) > 0
-    )
-  ) return true;
-
-  return /\b(?:renovation works|planning to renovate|dream home|hdb,? condo|landed property|floor plan|site photos?|reference images?)\b|\u88c5\u4fee/.test(
-    normalize(content.recentOutboundText)
-  );
+function hasActiveSalesConversationContext(lead?: Lead | null) {
+  return lead?.leadEligible === true && lead.conversationIntent === "genuine_new_renovation_lead" &&
+    lead.conversationRoute === "sales_lead" && Boolean(lead.propertyType || lead.intentReasonCodes?.some(code =>
+      ["sender_requests_work", "confirmed_buyer_context", "renovation_project_signal", "manual_intent_override"].includes(code)));
 }
 
 function routeForIntent(intent: ConversationIntent): ConversationRoute {
@@ -353,66 +344,62 @@ function classifyDeterministically(input: {
   content: NormalizedInboundContent;
   lead?: Lead | null;
   botPaused?: boolean;
-}): { intent: ConversationIntent; confidence: number; reasonCodes: string[]; manualOverrideApplied: boolean } {
+}): { intent: ConversationIntent; confidence: number; reasonCodes: string[]; manualOverrideApplied: boolean; deskSection?: SenderDesk } {
   if (input.botPaused || input.lead?.botPaused) {
     return { intent: "human_takeover_or_bot_paused", confidence: 1, reasonCodes: ["bot_paused_or_human_takeover"], manualOverrideApplied: false };
   }
 
-  const manualOverride = input.lead?.intentManualOverride;
-  if (manualOverride && INTENTS.has(manualOverride)) {
-    return { intent: manualOverride, confidence: 1, reasonCodes: ["manual_intent_override"], manualOverrideApplied: true };
+  const { content, lead } = input;
+  const text = content.normalizedCurrentText;
+  const role = senderEvidence(content, lead);
+  const result = (intent: ConversationIntent, confidence: number, reason: string, deskSection?: SenderDesk) =>
+    ({intent, confidence, reasonCodes:[reason], deskSection, manualOverrideApplied:false});
+  const clarify = (reason:string) => result("unclear_intent", 0.55, reason, "review");
+  const known = (section?:SenderDesk) => result("existing_vendor_or_business_contact",0.97,"persisted_non_sales_business_context",
+    section === "job_subcon" ? "job_subcon" : "supplier");
+  if (hasOptOutSignal(text)) return result("wrong_number_or_general_chat",1,"explicit_contact_opt_out");
+  if (lead?.isSpam || hasSpamOrScamSignal(text)) return result("spam_scam_irrelevant",0.99,"spam_or_scam_language");
+  if (hasWrongNumberOrGeneralSignal(text)) return result("wrong_number_or_general_chat",0.97,"explicit_wrong_number_or_general_chat");
+  const manual = lead?.intentManualOverride;
+  if (manual && INTENTS.has(manual) && manual !== "genuine_new_renovation_lead")
+    return {intent:manual, confidence:1, reasonCodes:["manual_intent_override"], manualOverrideApplied:true};
+  if (lead?.deskSectionManualOverride && lead.deskSection !== "client") {
+    if (lead.deskSection === "review") return { ...clarify("manual_review"),manualOverrideApplied:true };
+    return { ...known(lead.deskSection),manualOverrideApplied:true };
   }
+  if (hasRecruitmentSignal(text) || /\b(?:looking for work|need a job|job openings?|vacancies|any vacancy|job seeker|job wanted)\b|找工|应聘|招工/.test(text))
+    return result("recruitment_job_enquiry",0.98,"recruitment_or_job_language","job_subcon");
+  if (isExistingClient(lead) && (hasExistingProjectSignal(text) || !hasExplicitNewProjectSignal(text)))
+    return result("existing_client_project_message",0.98,"existing_project_record","client");
+  if (role.offer && role.buyer) return clarify("mixed_buyer_and_seller_signals");
+  if (role.offer) return result("vendor_supplier_solicitation",0.99,
+    role.offer==="job_subcon" ? "sender_offers_trade_work" : "sender_offers_materials_or_service",role.offer);
+  if (hasPartnershipSignal(text) && !role.buyer)
+    return result("partnership_collaboration_outreach",0.96,"partnership_or_collaboration_language","supplier");
+  if (!role.buyer && hasVendorSignal(text) && /\b(?:we provide|we offer|our (?:services?|rates|pricing|packages?)|would like to introduce|we also provide)\b/.test(text))
+    return result("vendor_supplier_solicitation",0.98,"sender_offers_business_service","supplier");
 
-  const text = input.content.normalizedCurrentText;
-  const messageType = input.content.currentMessageType;
-  const priorIntent = priorNonSalesIntent(input.lead);
-  const existingClient = isExistingClient(input.lead);
-
-  if (hasSpamOrScamSignal(text)) {
-    return { intent: "spam_scam_irrelevant", confidence: 0.99, reasonCodes: ["spam_or_scam_language"], manualOverrideApplied: false };
+  const confirmed = priorNonSalesIntent(lead) || ["vendor_inbox","business_contact","partnership_review","recruitment_review"].includes(lead?.conversationRoute ?? "");
+  const deskNonSales = lead?.deskSection === "supplier" || lead?.deskSection === "job_subcon";
+  if (manual === "genuine_new_renovation_lead" && !role.tradeAmbiguity && !role.previousOffer)
+    return {intent:manual,confidence:1,reasonCodes:["manual_intent_override"],deskSection:"client",manualOverrideApplied:true};
+  if (confirmed || role.previousOffer) {
+    if (role.buyer) return clarify("business_contact_with_new_project_request");
+    return known(role.previousOffer || lead?.deskSection);
   }
-  if (hasRecruitmentSignal(text)) {
-    return { intent: "recruitment_job_enquiry", confidence: 0.98, reasonCodes: ["recruitment_or_job_language"], manualOverrideApplied: false };
-  }
-  if (hasPartnershipSignal(text)) {
-    return { intent: "partnership_collaboration_outreach", confidence: 0.96, reasonCodes: ["partnership_or_collaboration_language"], manualOverrideApplied: false };
-  }
-  if (hasVendorSignal(text)) {
-    return { intent: "vendor_supplier_solicitation", confidence: 0.98, reasonCodes: ["sender_offers_business_service", "vendor_sales_collateral"], manualOverrideApplied: false };
-  }
-  if (existingClient && (hasExistingProjectSignal(text) || !hasExplicitNewProjectSignal(text))) {
-    return { intent: "existing_client_project_message", confidence: 0.98, reasonCodes: ["existing_project_record", "project_message_routing"], manualOverrideApplied: false };
-  }
-  if (hasWrongNumberOrGeneralSignal(text)) {
-    return {
-      intent: "wrong_number_or_general_chat",
-      confidence: 0.97,
-      reasonCodes: [hasOptOutSignal(text) ? "explicit_contact_opt_out" : "explicit_wrong_number_or_general_chat"],
-      manualOverrideApplied: false
-    };
-  }
-  if (priorIntent && !hasStrongRenovationSignal(text, messageType)) {
-    return { intent: "existing_vendor_or_business_contact", confidence: 0.95, reasonCodes: ["persisted_non_sales_business_context"], manualOverrideApplied: false };
-  }
-  if (hasStrongRenovationSignal(text, messageType)) {
-    return { intent: "genuine_new_renovation_lead", confidence: 0.97, reasonCodes: ["renovation_project_signal"], manualOverrideApplied: false };
-  }
-  if (isGreetingOrBusinessPing(text)) {
-    return { intent: "genuine_new_renovation_lead", confidence: 0.9, reasonCodes: ["first_contact_business_greeting"], manualOverrideApplied: false };
-  }
-  if (isShortLeadFact(text)) {
-    return { intent: "genuine_new_renovation_lead", confidence: 0.92, reasonCodes: ["progressive_renovation_intake_fact"], manualOverrideApplied: false };
-  }
-  if (hasActiveSalesConversationContext(input.content, input.lead) && text.length <= 160) {
-    return { intent: "genuine_new_renovation_lead", confidence: 0.9, reasonCodes: ["active_sales_conversation_context"], manualOverrideApplied: false };
-  }
-  if (["audio", "voice", "image", "document", "video"].includes(messageType) && input.lead?.leadEligible !== false) {
-    return { intent: "genuine_new_renovation_lead", confidence: 0.86, reasonCodes: ["media_in_existing_sales_conversation"], manualOverrideApplied: false };
-  }
-  if (/\b(?:quote|quotation|price|how much|site visit|appointment|meet|design|theme|can you help)\b/.test(text)) {
-    return { intent: "genuine_new_renovation_lead", confidence: 0.84, reasonCodes: ["business_enquiry_signal"], manualOverrideApplied: false };
-  }
-  return { intent: "unclear_intent", confidence: 0.62, reasonCodes: ["insufficient_intent_evidence"], manualOverrideApplied: false };
+  if (role.buyer) return result("genuine_new_renovation_lead",0.98,"sender_requests_work","client");
+  if (deskNonSales) return known(lead?.deskSection);
+  if (role.tradeAmbiguity && (!role.previousBuyer || /\b(?:looking for|seeking|any)\b/.test(role.current))) return clarify("unclear_direction_of_work");
+  if (role.previousBuyer || hasActiveSalesConversationContext(lead))
+    return result("genuine_new_renovation_lead",0.94,"confirmed_buyer_context","client");
+  if (isGreetingOrBusinessPing(text) || /^(?:hi|hello|hey|price list|catalogue|catalog|supplier|contractor|services?|price|quote|quotation|tiles|materials|photos?|looking for work)$/.test(role.current))
+    return clarify("insufficient_sender_role");
+  if (/^(?:confirmed )?(?:meta |facebook |instagram )?ad (?:context|referral)\b/.test(role.current))
+    return clarify("ad_does_not_confirm_sender_role");
+  if (hasStrongRenovationSignal(text, content.currentMessageType) || isShortLeadFact(text) ||
+      /\b(?:quote for|quotation for|price for|how much|site visit|appointment|meet|portfolio|past works?|when can you|can you finish|can do|can hack)\b/.test(text))
+    return result("genuine_new_renovation_lead",0.91,"renovation_project_signal","client");
+  return clarify("insufficient_intent_evidence");
 }
 
 export function classifyConversationIntent(input: {
@@ -437,15 +424,29 @@ export function classifyConversationIntent(input: {
     normalizedContent = normalizeInboundContent(input);
     const classified = classifyDeterministically({ content: normalizedContent, lead: input.lead, botPaused: input.botPaused });
     const eligibility = determineLeadEligibility(classified.intent);
-    const contactOptOut = classified.reasonCodes.includes("explicit_contact_opt_out");
+    const contactOptOut = classified.reasonCodes.includes("explicit_contact_opt_out") ||
+      classified.reasonCodes.includes("manual_review") || classified.intent === "wrong_number_or_general_chat";
+    const chinese = /[\u4e00-\u9fff]/.test(normalizedContent.currentText);
+    let suggestedReply = replyForIntent(classified.intent, normalizedContent.normalizedCurrentText);
+    if (classified.intent === "unclear_intent" && chinese)
+      suggestedReply = "您好，请问您是需要我们帮忙装修，还是想向我们提供材料或施工服务？";
+    if (classified.intent === "vendor_supplier_solicitation") {
+      if (classified.deskSection === "job_subcon")
+        suggestedReply = chinese ? "谢谢您介绍施工服务，我们会保留您的联系方式，有合适的工程再联系您。" :
+          "Thanks for introducing your team. We’ll keep your details on file in case a suitable project comes up.";
+      else if (chinese) suggestedReply = "谢谢您介绍产品和服务，我们会保留您的资料，有需要时再联系您。";
+      else if (/suppl(?:y|ier|ying)|catalog|brochure|sourcing|products?|materials?|samples?|showroom/.test(normalizedContent.normalizedCurrentText))
+        suggestedReply = "Thanks for introducing your products. We’ll keep your details on file for future sourcing.";
+    }
     return {
       ...eligibility,
+      deskSection: classified.deskSection,
       primaryIntent: classified.intent,
       conversationIntent: classified.intent,
       confidence: classified.confidence,
       reasonCodes: classified.reasonCodes,
       autoReplyPolicy: contactOptOut ? "no_auto_reply" : policyForIntent(classified.intent),
-      suggestedReply: contactOptOut ? "" : replyForIntent(classified.intent, normalizedContent.normalizedCurrentText),
+      suggestedReply: contactOptOut ? "" : suggestedReply,
       classifierVersion: WHATSAPP_INTENT_GATE_VERSION,
       ruleVersion: WHATSAPP_INTENT_GATE_RULE_VERSION,
       classificationLatencyMs: Math.max(0, performance.now() - startedAt),
@@ -485,13 +486,16 @@ function acknowledgementAlreadySent(
   lead: Lead | null | undefined,
   messages: LeadMessage[]
 ) {
-  if (acknowledgedIntentsFromLead(lead).includes(intent)) return true;
+  const acknowledged = acknowledgedIntentsFromLead(lead);
+  if (acknowledged.includes(intent)) return true;
+  const business = ["vendor_supplier_solicitation","partnership_collaboration_outreach","recruitment_job_enquiry"];
+  if (business.includes(intent) && acknowledged.some(previous => business.includes(previous))) return true;
   const expected = normalize(expectedReply);
   return messages.some((message) => {
     if (message.direction !== "outbound" || !message.body.trim()) return false;
     const metadataIntent = String(message.metadata?.conversationIntent ?? message.metadata?.intentGateIntent ?? "");
     const policy = String(message.metadata?.autoReplyPolicy ?? "");
-    return metadataIntent === intent || policy === policyForIntent(intent) || (expected && normalize(message.body) === expected);
+    return (business.includes(intent) && business.includes(metadataIntent)) || metadataIntent === intent || policy === policyForIntent(intent) || (expected && normalize(message.body) === expected);
   });
 }
 

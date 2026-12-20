@@ -1,3 +1,5 @@
+import { classifyConversationIntent } from "@/lib/whatsapp-intent-gate";
+import { SENDER_ROLE_VERSION } from "@/lib/whatsapp-sender-role";
 import { NextResponse } from "next/server";
 import { getCalendarRuntime } from "@/lib/calendar-config";
 import { getHandoffEmailRuntime } from "@/lib/handoff-email";
@@ -135,6 +137,23 @@ export async function GET() {
       concurrencySafety.migration027Ready &&
       concurrencySafety.migration028Ready &&
       concurrencySafety.migration031Ready;
+    // Exercise the running classifier. No messages, leads or external sends.
+    const roleChecks = [
+      ["We supply tiles for condo projects", "supplier"],
+      ["Can you supply and install tiles for my condo?", "client"],
+      ["Looking for hacking and renovation work", "review"],
+      ["We do hacking and demolition for contractors", "job_subcon"],
+      ["Can you quote hacking for my flat?", "client"],
+      ["May I send you our catalogue?", "supplier"],
+      ["我们供应装修材料", "supplier"],
+      ["我想装修我的公寓", "client"],
+      ["Hi", "review"]
+    ] as const;
+    const passed = roleChecks.filter(([currentMessageText, expected]) => {
+      const result = classifyConversationIntent({ currentMessageText, currentMessageType: "text" });
+      return !result.classificationFailed && result.deskSection === expected &&
+        result.leadEligible === (expected === "client") && result.shouldExtractLeadFacts === result.leadEligible;
+    }).length;
     const whatsappProductionSafetyReady = concurrencySafetyReady && webhookSignatureEnforced;
     return NextResponse.json({
       ok: true,
@@ -253,6 +272,8 @@ export async function GET() {
         : webhookSignatureEnforced
           ? "ready"
           : "webhook_app_secret_missing",
+      senderRoleVersion: SENDER_ROLE_VERSION,
+      senderRoleChecks: { passed, total: roleChecks.length },
       intentGateAvailable: true,
       leadEligibilityGateAvailable: true,
       nonSalesRoutingAvailable: true,

@@ -150,6 +150,7 @@ function leadPatchToRow(patch: Partial<Lead>, now: string) {
     ["locationSource", "location_source"],
     ["locationNotes", "location_notes"],
     ["intakeProfile", "intake_profile"],
+    ["deskSection", "desk_section"],
     ["conversationIntent", "conversation_intent"],
     ["leadEligible", "lead_eligible"],
     ["conversationRoute", "conversation_route"],
@@ -164,6 +165,12 @@ function leadPatchToRow(patch: Partial<Lead>, now: string) {
   ];
   for (const [key, column] of optional) {
     if (key in patch) row[column] = patch[key];
+  }
+  if (patch.deskSection && patch.intentClassifierVersion) {
+    row.desk_section_reason_codes = patch.intentReasonCodes;
+    row.desk_section_confidence = patch.intentConfidence;
+    row.desk_section_classifier_version = patch.intentClassifierVersion;
+    row.desk_section_classified_at = patch.intentClassifiedAt;
   }
   return Object.fromEntries(Object.entries(row).filter(([, value]) => value !== undefined));
 }
@@ -424,14 +431,20 @@ async function updateLead(id: string, patch: Partial<Lead>, action: string, summ
   if (getDataMode() === "Supabase Mode") {
     const supabase = getSupabaseAdminClient() ?? (await getSupabaseServerClient());
     const fullRow = leadPatchToRow(patch, now);
-    let { data, error } = await supabase!
-      .from("leads")
-      .update(fullRow)
-      .eq("id", id)
-      .select("*")
-      .maybeSingle();
+    let update = supabase!.from("leads").update(fullRow).eq("id", id);
+    if (action === "whatsapp_conversation_routed" && !metadata.manualIntentCorrection) {
+      // A concurrent operator decision wins over an in-flight classification.
+      if (fullRow.desk_section) update = update.eq("desk_section_manual_override", false);
+      update = metadata.manualOverride
+        ? update.eq("intent_manual_override", String(metadata.manualOverride))
+        : update.is("intent_manual_override", null);
+    }
+    let { data, error } = await update.select("*").maybeSingle();
+    if (action === "whatsapp_conversation_routed" && !error && !data)
+      throw new Error("Conversation controls changed while routing.");
 
     if (
+      action !== "whatsapp_conversation_routed" &&
       isMissingIntentGateColumnError(error) &&
       Object.keys(fullRow).some((column) => INTENT_GATE_ROW_COLUMNS.has(column))
     ) {
@@ -534,6 +547,9 @@ export async function updateConversationRouting(
   latestUnansweredQuestion: LatestUnansweredQuestion | null,
   metadata: Record<string, unknown> = {}
 ) {
+  // Preserve the underlying route during human takeover, including the
+  // database's verified seller pause. No new sales facts or acknowledgements.
+  if (gate.conversationIntent === "human_takeover_or_bot_paused" && !metadata.manualIntentCorrection) return lead;
   const classifiedAt = new Date().toISOString();
   const provisional = lead.serviceType === "conversation_pending_classification" || lead.conversationRoute === "intent_review";
   const salesPatch: Partial<Lead> = gate.leadEligible && provisional
@@ -566,13 +582,14 @@ export async function updateConversationRouting(
     lead.id,
     {
       ...salesPatch,
+      ...(!lead.deskSectionManualOverride && gate.deskSection ? { deskSection:gate.deskSection } : {}),
       conversationIntent: gate.conversationIntent,
       leadEligible: gate.leadEligible,
       conversationRoute: gate.conversationRoute,
       intentConfidence: gate.confidence,
       intentReasonCodes: gate.reasonCodes,
       intentClassifierVersion: gate.classifierVersion,
-      intentManualOverride: lead.intentManualOverride ?? null,
+      ...(metadata.manualIntentCorrection ? { intentManualOverride:lead.intentManualOverride ?? null } : {}),
       intentClassifiedAt: classifiedAt,
       latestUnansweredQuestion,
       conversationSafetyState: lead.conversationSafetyState ?? {},

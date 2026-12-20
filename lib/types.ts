@@ -301,6 +301,8 @@ export interface Lead {
   locationSource?: LocationSource;
   locationNotes?: string;
   intakeProfile?: LeadIntakeProfile;
+  deskSection?: "client" | "supplier" | "job_subcon" | "review";
+  deskSectionManualOverride?: boolean;
   conversationIntent?: ConversationIntent;
   leadEligible?: boolean;
   conversationRoute?: ConversationRoute;

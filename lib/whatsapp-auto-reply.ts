@@ -42,7 +42,7 @@ import {
 } from "@/lib/whatsapp-reply-decision";
 // Compatibility audit marker: buildWhatsAppReplyDecision delegates to the
 // orchestrator; the live webhook intentionally calls the orchestrator directly.
-import { classifyConversationIntent, WHATSAPP_INTENT_CONTEXT_MESSAGE_LIMIT } from "@/lib/whatsapp-intent-gate";
+import { classifyConversationIntent, WHATSAPP_INTENT_CONTEXT_MESSAGE_LIMIT, WHATSAPP_INTENT_GATE_VERSION, type IntentGateDecision } from "@/lib/whatsapp-intent-gate";
 import {
   applySemanticDuplicateGuard,
   identifyLatestUnansweredQuestion,
@@ -91,14 +91,16 @@ export type WhatsAppInboundHandleResult = {
 };
 
 function applyLeadControlState(lead: Lead, control: WhatsAppLeadControlState): Lead {
-  return {
-    ...lead,
-    botPaused: control.botPaused,
-    botPausedAt: control.botPausedAt,
-    botPausedBy: control.botPausedBy,
-    botPauseReason: control.botPauseReason,
-    needsMarcus: control.needsMarcus
-  };
+  return { ...lead, ...control };
+}
+
+function routingMatches(lead:Lead, gate:IntentGateDecision) {
+  if (lead.botPaused || lead.isSpam || lead.deletedAt || lead.archivedAt || gate.classificationFailed) return false;
+  if (lead.conversationIntent !== gate.conversationIntent || lead.conversationRoute !== gate.conversationRoute ||
+      lead.leadEligible !== gate.leadEligible) return false;
+  if (gate.leadEligible && lead.deskSection !== "client") return false;
+  if (gate.deskSection && lead.deskSection !== gate.deskSection) return false;
+  return true;
 }
 
 function tenMinutesAgoIso() {
@@ -362,21 +364,32 @@ export async function handleWhatsAppInboundMessage(
       providerMessageId,
       messageType: message.type,
       rawInboundSavedBeforeIntentClassification: true,
-      intentGateVersion: "v10.2.0"
+      intentGateVersion: WHATSAPP_INTENT_GATE_VERSION
     }
   });
 
-  let recentMessages: Awaited<ReturnType<typeof listRecentLeadMessagesForWebhook>> = [savedInboundMessage];
+  const stopForRole = async (reason:string, unavailable=false):Promise<WhatsAppInboundHandleResult> => {
+    await auditWhatsApp({action:"whatsapp_sender_role_suppressed",leadId:lead.id,
+      summary:"Automatic reply held because sender role or conversation state could not be confirmed.",
+      metadata:{providerMessageId,reason,failClosed:true}});
+    return {providerMessageId,leadId:lead.id,status:"auto_reply_disabled",reason,reply:"",
+      terminalOutcome:unavailable ? "unexpected_no_send" : "intentional_no_send",externalSendAttempted:false};
+  };
+
+  let recentMessages: Awaited<ReturnType<typeof listRecentLeadMessagesForWebhook>>;
   try {
-    recentMessages = await listRecentLeadMessagesForWebhook(lead.id, WHATSAPP_INTENT_CONTEXT_MESSAGE_LIMIT);
+    // Saving an inbound can itself activate an operator or database hold.
+    const [history, control] = await Promise.all([
+      listRecentLeadMessagesForWebhook(lead.id, WHATSAPP_INTENT_CONTEXT_MESSAGE_LIMIT),
+      getWhatsAppLeadControlState(lead.id)
+    ]);
+    if (!control || control.id!==lead.id || !history.some(m => m.id===savedInboundMessage.id))
+      return stopForRole("sender_context_incomplete",true);
+    recentMessages=history;
+    lead=applyLeadControlState(lead,control);
   } catch (error) {
-    logWhatsAppError("intent_context_load", { providerMessageId, leadId: lead.id, reason: safeError(error) });
-    await auditWhatsApp({
-      action: "whatsapp_context_load_failed",
-      leadId: lead.id,
-      summary: "WhatsApp intent context lookup failed; classification continued with the saved inbound message only.",
-      metadata: { providerMessageId, reason: safeError(error), contextFallback: "saved_inbound_only" }
-    });
+    logWhatsAppError("intent_context_load", {providerMessageId,leadId:lead.id,reason:safeError(error)});
+    return stopForRole("sender_context_unavailable",true);
   }
 
   let intentGate = classifyConversationIntent({
@@ -401,7 +414,10 @@ export async function handleWhatsAppInboundMessage(
       classificationLatencyMs: intentGate.classificationLatencyMs,
       ruleVersion: intentGate.ruleVersion
     });
-    if (routedLead) lead = routedLead;
+    if (!routedLead) return stopForRole("sender_route_missing",true);
+    lead = routedLead;
+    if (intentGate.shouldExtractLeadFacts && !routingMatches(lead,intentGate))
+      return stopForRole("sender_route_changed_before_extraction");
   } catch (error) {
     logWhatsAppError("intent_routing_persist", { providerMessageId, leadId: lead.id, reason: safeError(error) });
     await auditWhatsApp({
@@ -701,7 +717,10 @@ export async function handleWhatsAppInboundMessage(
         burstReclassifiedFromLatestInbound: true,
         noStaleFirstMessagePlanning: true
       });
-      if (consolidatedLead) lead = consolidatedLead;
+      if (!consolidatedLead) return stopForRole("merged_sender_route_missing",true);
+      lead = consolidatedLead;
+      if (intentGate.shouldExtractLeadFacts && !routingMatches(lead,intentGate))
+        return stopForRole("merged_sender_route_changed_before_extraction");
       if (intentGate.shouldExtractLeadFacts) {
         const updatedLead = await updateLeadFactsFromEvidence(lead, [latestPlanningInbound], [], {
           providerMessageId: replyTriggerProviderMessageId,
@@ -726,6 +745,8 @@ export async function handleWhatsAppInboundMessage(
         }
       });
     }
+    if (!latestPlanningInbound || !routingMatches(lead,intentGate))
+      return stopForRole("sender_route_changed_before_planning",intentGate.classificationFailed);
     const replyPlanningMessages = [...recentMessages];
 
   const recentReplyCount = await countRecentWhatsAppAutoReplies(lead.id, tenMinutesAgoIso());
@@ -1377,6 +1398,34 @@ export async function handleWhatsAppInboundMessage(
       terminalOutcome: "unexpected_no_send",
       externalSendAttempted: false
     };
+  }
+
+  // An inbound, pause, manual reassignment or supplier correction can arrive
+  // while quality checks or reservation RPCs are in flight. Re-read both
+  // sources and never send a stale proposal or rewrite it into a fallback.
+  let roleCheckFailed = false;
+  let authorized = false;
+  try {
+    const [control, messages] = await Promise.all([
+      getWhatsAppLeadControlState(lead.id),
+      listRecentLeadMessagesForWebhook(lead.id, WHATSAPP_INTENT_CONTEXT_MESSAGE_LIMIT)
+    ]);
+    const latest = latestInboundMessage(messages);
+    if (control?.id === lead.id && latest && latest.providerMessageId === replyTriggerProviderMessageId &&
+        latest.body === replyInboundBody && !findNewInboundProviderIds(replyPlanningMessages,messages).length) {
+      const liveLead = applyLeadControlState(lead, control);
+      const verified = classifyConversationIntent({currentMessageText:latest.body,currentMessageType:replyInboundMessageType,
+        recentMessages:messages,lead:liveLead,botPaused:liveLead.botPaused});
+      authorized = routingMatches(liveLead,verified) && verified.conversationIntent === decision.conversationIntent &&
+        verified.autoReplyPolicy === decision.autoReplyPolicy && verified.leadEligible === decision.leadEligible &&
+        (verified.leadEligible || (decision.replySource === "intent_gate_policy" && verified.suggestedReply===reply)) &&
+        !applySemanticDuplicateGuard(reply,messages).blocked;
+    }
+  } catch { roleCheckFailed=true; }
+  if (!authorized) {
+    await completeWhatsAppConversationReplyReservation({reservationId:replyReservationId,status:"blocked",
+      failureReason:"sender_role_recheck_failed"}).catch(() => null);
+    return stopForRole("sender_role_recheck_failed",roleCheckFailed);
   }
 
   const completionReceipt = await beginVerifiedCompletion({

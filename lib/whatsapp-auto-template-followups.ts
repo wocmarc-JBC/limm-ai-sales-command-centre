@@ -1,5 +1,7 @@
 import "server-only";
 
+import { mapLeadMessageRow, mapLeadRow } from "@/lib/data/mappers";
+import { classifyConversationIntent, WHATSAPP_INTENT_CONTEXT_MESSAGE_LIMIT } from "@/lib/whatsapp-intent-gate";
 import { createAuditLog } from "@/lib/data/audit-repository";
 import { getSupabaseAdminClient } from "@/lib/data/supabase-admin";
 import { saveLeadMessage } from "@/lib/data/lead-messages-repository";
@@ -58,15 +60,35 @@ async function hasStopAfterConsent(admin: AdminClient, leadId: string, consented
   return data.some((m) => STOP_PATTERN.test(String(m.body ?? "")));
 }
 
+const FOLLOWUP_LEAD_COLUMNS = "id,company_id,phone,conversation_route,conversation_intent,desk_section,desk_section_manual_override,intent_manual_override,project_id,won_date,confirmed_value,quotation_status,lead_eligible,is_spam,is_test,deleted_at,archived_at,bot_paused,needs_marcus,boss_approval_needed,status,sales_stage";
 function eligibleLead(lead: Record<string, unknown>) {
   return Boolean(
     lead.conversation_route === "sales_lead" &&
+    lead.conversation_intent === "genuine_new_renovation_lead" && lead.desk_section === "client" &&
     lead.lead_eligible === true &&
     !lead.is_spam && !lead.is_test && !lead.deleted_at && !lead.archived_at &&
     !lead.bot_paused && !lead.needs_marcus && !lead.boss_approval_needed &&
     !["won", "lost", "not suitable"].includes(String(lead.status ?? "").toLowerCase()) &&
     !["won", "lost"].includes(String(lead.sales_stage ?? "").toLowerCase())
   );
+}
+
+const INBOUND_EVIDENCE = "id,lead_id,provider_timestamp,created_at,body,metadata";
+
+// A historical sales label alone is insufficient for an automated follow-up.
+// Require inbound evidence of a buyer, and re-evaluate after reservation.
+export function verifiedFollowupBuyer(lead: Record<string, unknown>, rows?: Record<string, unknown>[] | null) {
+  if (!eligibleLead(lead) || !rows?.length || rows.some(row => row.lead_id !== lead.id)) return false;
+  const messages = rows.map(mapLeadMessageRow);
+  const latest = messages[0];
+  if (!latest.providerTimestamp) return false;
+  const decision = classifyConversationIntent({
+    currentMessageText: latest.body,
+    currentMessageType: String(latest.metadata?.messageType ?? "text"),
+    recentMessages: messages,
+    lead: mapLeadRow(lead)
+  });
+  return !decision.classificationFailed && decision.leadEligible && decision.deskSection === "client";
 }
 
 async function countPriorTemplateFollowup(admin: AdminClient, leadId: string, lastSevenDays: string) {
@@ -122,7 +144,7 @@ export async function runAutomaticApprovedTemplateFollowups(): Promise<AutoFollo
     const companyId = String(consent.company_id);
     try {
       const { data: lead, error: leadError } = await admin.from("leads")
-        .select("id,company_id,phone,conversation_route,lead_eligible,is_spam,is_test,deleted_at,archived_at,bot_paused,needs_marcus,boss_approval_needed,status,sales_stage")
+        .select(FOLLOWUP_LEAD_COLUMNS)
         .eq("id", leadId).eq("company_id", companyId).maybeSingle();
       if (leadError || !lead) throw new Error("lead_state_unavailable");
       if (!eligibleLead(lead)) { result.skipped++; continue; }
@@ -130,12 +152,12 @@ export async function runAutomaticApprovedTemplateFollowups(): Promise<AutoFollo
       if (!/^\d{8,15}$/.test(phone)) { result.skipped++; continue; }
 
       const { data: inboundRows, error: inboundError } = await admin.from("lead_messages")
-        .select("id,provider_timestamp,created_at").eq("lead_id", leadId).eq("channel", "whatsapp")
+        .select(INBOUND_EVIDENCE).eq("lead_id", leadId).eq("channel", "whatsapp")
         .eq("direction", "inbound").not("provider_timestamp", "is", null)
-        .order("provider_timestamp", { ascending: false }).limit(1);
+        .order("provider_timestamp", { ascending: false }).limit(WHATSAPP_INTENT_CONTEXT_MESSAGE_LIMIT);
       if (inboundError) throw new Error("last_provider_inbound_unavailable");
       const inbound = inboundRows?.[0];
-      if (!inbound?.id || !inbound.provider_timestamp) { result.skipped++; continue; }
+      if (!inbound?.id || !inbound.provider_timestamp || !verifiedFollowupBuyer(lead, inboundRows)) { result.skipped++; continue; }
 
       const inboundMs = Date.parse(String(inbound.provider_timestamp));
       if (!Number.isFinite(inboundMs)) { result.skipped++; continue; }
@@ -175,17 +197,18 @@ export async function runAutomaticApprovedTemplateFollowups(): Promise<AutoFollo
 
         // Final pre-send read-back, after reserving the one-shot attempt.
         // If the customer has replied, opted out, or a block appeared, cancel.
-        const [{ data: finalConsent, error: finalConsentError }, { data: finalInbounds, error: finalInboundError }] = await Promise.all([
+        const [{ data: finalConsent, error: finalConsentError }, { data: finalInbounds, error: finalInboundError }, {data: currentLead,error: leadCheckError}] = await Promise.all([
           admin.from("whatsapp_followup_consents").select("status,consented_at")
             .eq("company_id", companyId).eq("lead_id", leadId)
             .eq("category", FOLLOWUP_TEMPLATE_CATEGORY).maybeSingle(),
-          admin.from("lead_messages").select("id").eq("lead_id", leadId)
+          admin.from("lead_messages").select(INBOUND_EVIDENCE).eq("lead_id", leadId)
             .eq("channel", "whatsapp").eq("direction", "inbound")
-            .not("provider_timestamp", "is", null)
-            .order("provider_timestamp", { ascending: false }).limit(1)
+            .order("created_at", { ascending: false }).limit(WHATSAPP_INTENT_CONTEXT_MESSAGE_LIMIT),
+          admin.from("leads").select(FOLLOWUP_LEAD_COLUMNS).eq("id",leadId).eq("company_id",companyId).maybeSingle()
         ]);
         if (finalConsentError || finalInboundError) throw new Error("final_pre_send_evidence_failed");
-        const finalAllowed = finalConsent?.status === "OPTED_IN" &&
+        const finalAllowed = !leadCheckError && currentLead && verifiedFollowupBuyer(currentLead, finalInbounds) &&
+          normalizeWhatsAppPhone(String(currentLead.phone ?? ""))===phone && finalConsent?.status === "OPTED_IN" &&
           String(finalConsent.consented_at ?? "") === consentedAt &&
           finalInbounds?.[0]?.id === inbound.id &&
           !(await hasStopAfterConsent(admin, leadId, consentedAt)) &&

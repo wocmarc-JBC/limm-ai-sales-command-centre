@@ -110,6 +110,8 @@ export function mapLeadRow(row: any): Lead {
     locationSource: row.location_source ?? "unknown",
     locationNotes: row.location_notes ?? "",
     intakeProfile: row.intake_profile ?? row.intakeProfile ?? undefined,
+    deskSection: row.desk_section ?? undefined,
+    deskSectionManualOverride: row.desk_section_manual_override === true,
     conversationIntent: traceIsAuthoritative
       ? intentGate.conversationIntent ?? intentGate.primaryIntent ?? "genuine_new_renovation_lead"
       : row.conversation_intent ?? intentGate.conversationIntent ?? intentGate.primaryIntent ?? "genuine_new_renovation_lead",

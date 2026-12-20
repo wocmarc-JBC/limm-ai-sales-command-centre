@@ -220,7 +220,7 @@ for (const action of [
   "whatsapp_no_silence_fallback_used",
   "whatsapp_reply_finalized",
   "whatsapp_auto_reply_requested",
-  "whatsapp_auto_reply_sent",
+  "whatsapp_auto_reply_provider_accepted",
   "whatsapp_auto_reply_send_failed",
   "whatsapp_handoff_required",
   "whatsapp_auto_reply_intentional_no_reply"

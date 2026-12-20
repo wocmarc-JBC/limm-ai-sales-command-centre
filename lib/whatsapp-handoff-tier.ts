@@ -136,6 +136,13 @@ export function classifyWhatsAppHandoffTier(input: {
 }): WhatsAppHandoffTierDecision {
   const text = conversationText(input.latestMessage, input.recentMessages);
   const intents = traceIntents(input.decision);
+  // A supplier's meeting, price list or catalogue is not a sales handoff.
+  // Keep explicit requests for help and genuine safety escalations intact.
+  if (input.decision.leadEligible === false && !["existing_client_project_message","human_takeover_or_bot_paused"].includes(input.decision.conversationIntent)
+    && !explicitHumanRequest(text) && !legalOrPaymentDispute(text) && !safetyOrDamageIssue(text) && !authorityProblem(text)) {
+    return {tier:"bot_handles_normally", reasons:["Routed outside sales"],pauseRequired:false,
+      notifyMarcus:false,botContinues:true,version:WHATSAPP_HANDOFF_TIER_VERSION};
+  }
   const pauseReasons = [
     input.decision.conversationIntent === "existing_client_project_message" ? "Existing client project issue" : "",
     input.decision.conversationIntent === "human_takeover_or_bot_paused" ? "Human takeover requested" : "",

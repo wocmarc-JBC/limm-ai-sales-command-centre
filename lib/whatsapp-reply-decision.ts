@@ -354,7 +354,10 @@ function nonSalesDecision(
 }
 
 export function orchestrateWhatsAppConversationReply(input: WhatsAppReplyDecisionInput): WhatsAppReplyDecision {
-  const gate = input.intentGateDecision ?? classifyConversationIntent({
+  // A cached sales decision must never authorize a different or merged turn.
+  const gate = input.intentGateDecision && !input.intentGateDecision.leadEligible
+    && input.intentGateDecision.normalizedContent.currentText === input.inboundMessageText.trim()
+    && !input.lead.botPaused ? input.intentGateDecision : classifyConversationIntent({
     currentMessageText: input.inboundMessageText,
     currentMessageType: input.inboundMessageType,
     recentMessages: input.previousMessages,

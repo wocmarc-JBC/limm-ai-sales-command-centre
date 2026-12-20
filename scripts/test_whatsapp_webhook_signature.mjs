@@ -179,7 +179,8 @@ check("locks the v10.2.2 patched dependency baseline", () => {
   assert.match(packageJson.devDependencies.eslint, /\^9\./);
   assert.equal(packageJson.overrides["form-data"], "4.0.6");
   assert.equal(packageJson.overrides.postcss, "$postcss");
-  assert.equal(packageJson.devDependencies.postcss, "8.5.15");
+  assert.equal(packageJson.devDependencies.postcss, "8.5.32");
+  assert.equal(JSON.parse(read("package-lock.json")).packages["node_modules/postcss"].version, packageJson.devDependencies.postcss);
 });
 
 check("does not change sales-composer behavior", () => {
