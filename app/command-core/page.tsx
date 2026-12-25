@@ -295,6 +295,7 @@ export default async function CommandCorePage() {
   return (
     <>
       <PageHeader title="Strategic Command Core" eyebrow="Command Core">
+        <a href="/sales-desk" className="inline-flex min-h-11 items-center rounded-xl border border-command-gold/45 bg-command-gold/10 px-4 py-2 text-sm font-semibold text-command-yellow">Sales Desk</a>
         <a href="/inbox" className="inline-flex min-h-10 items-center rounded-xl border border-command-cyan/35 bg-[#04101d]/90 px-3 py-2 text-sm font-semibold text-command-cyan transition hover:border-command-cyan/70 hover:bg-[#071827]">
           Open WhatsApp Inbox
         </a>

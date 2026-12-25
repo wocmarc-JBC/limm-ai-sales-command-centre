@@ -1,3 +1,5 @@
+import { Suspense } from "react";
+import { SalesPriority } from "@/components/SalesPriority";
 import { MetricCard } from "@/components/MetricCard";
 import { PageHeader } from "@/components/PageHeader";
 import { buildBossDailyBrief, type BossBriefItem } from "@/lib/boss-ops";
@@ -100,6 +102,7 @@ export default async function BossDailyBriefPage() {
   return (
     <>
       <PageHeader title="Boss Daily Brief" eyebrow={`Today / ${safeSingaporeDateLabel(singaporeNow())}`}>
+        <a href="/sales-desk" className="inline-flex min-h-11 items-center rounded-xl border border-command-gold/45 bg-command-gold/10 px-4 py-2 text-sm font-semibold text-command-yellow">Sales Desk</a>
         <a href="/inbox" className="inline-flex min-h-11 items-center rounded-xl border border-command-gold bg-command-gold px-3 py-2 text-sm font-semibold text-black transition hover:bg-command-goldHover sm:px-4 sm:text-base">
           Open WhatsApp Inbox
         </a>
@@ -107,6 +110,7 @@ export default async function BossDailyBriefPage() {
           Command Core
         </a>
       </PageHeader>
+      <Suspense fallback={null}><SalesPriority /></Suspense>
 
       <section className="mission-panel mb-6 overflow-hidden rounded-2xl" data-testid="operator-priority-cockpit" aria-labelledby="operator-priority-title">
         <div className="flex flex-col gap-3 border-b border-command-line bg-command-panel2/70 px-5 py-4 sm:flex-row sm:items-end sm:justify-between">

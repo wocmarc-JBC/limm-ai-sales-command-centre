@@ -234,6 +234,7 @@ export default async function WhatsAppInboxPage({
               <Link href="/inbox?view=spam" className="hidden min-h-10 items-center rounded-xl px-3 py-2 text-command-muted transition hover:bg-command-card hover:text-command-text lg:inline-flex">Spam</Link>
             </>
           ) : null}
+          <Link href={selectedLead ? `/sales-desk?lead=${encodeURIComponent(selectedLead.id)}` : "/sales-desk"} className="inline-flex min-h-10 items-center rounded-xl border border-command-gold/45 px-3 py-2 text-sm font-semibold text-command-gold">Sales Desk</Link>
           <Link href="/leads" className="inline-flex min-h-10 items-center rounded-xl px-3 py-2 text-command-muted transition hover:bg-command-card hover:text-command-text">Leads</Link>
         </nav>
       </header>
