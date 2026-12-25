@@ -62,7 +62,7 @@ export function senderEvidence(content: NormalizedInboundContent, lead?: Lead | 
   const explicitClient = /^(?:hi |hello )?(?:(?:i am|im|we are|were) (?:the |a )?(?:clients?|customers?|owners?|homeowners?)|(?:i |we )?(?:need help with (?:my|our|the|a) project|need your services?|want to hire (?:you|your team)))$|(?:我是业主|需要你们帮忙装修)/.test(current);
   const reversedRequest = /\b(?:(?:do you|would you|does your company) (?:need|want|require)|are you looking for|do you have any) (?:a |an |any |some |our )?(?:\w+ ){0,3}(?:contractor|sub ?con(?:tractor)?|jobs?|projects?|supplier|team|crew|workers?|hacking|demolition|materials?|services?)\b/.test(current);
   const askingLimmToBuy = /\b(?:do you|does your company|would you) (?:need|want|require)\b/.test(current);
-  const commissionsWork = /\b(?:need|want|looking for|require) (?:a |an )?(?:custom |bespoke )?(?:[a-z]+ ){0,3}(?:built|installed|made|replaced|fixed|repaired) (?:around|for|at|in|on)\b|^need help with (?:my |this |a |the )?project$/.test(current);
+  const commissionsWork = /\b(?:need|want|looking for|require) (?:a |an )?(?:custom |bespoke )?(?:[a-z0-9]+ ){0,5}(?:built|installed|made|replaced|fixed|repaired) (?:around|for|at|in|on)\b|^need help with (?:my |this |a |the )?project$/.test(current);
   const buyer = explicitClient || commissionsWork || ownSite.test(current) || (!reversedRequest && (requestsWork.test(current) || (!askingLimmToBuy && needSupplier.test(current))));
   const ownMaterials = buyerProvidesMaterials(current, buyer);
   let offer = ownMaterials ? null : sellerRole(current);
@@ -70,6 +70,7 @@ export function senderEvidence(content: NormalizedInboundContent, lead?: Lead | 
   if (!offer && /\b(?:we|i|im|were) (?:are |am )?(?:offering|providing) (?:my |our )?services\b/.test(current)) {
     offer = earlier.some(x => tradeTopic.test(x)) ? "job_subcon" : "supplier";
   }
+  if(!offer&&/\b(?:i want (?:to )?(?:any kind of |a )?.{0,20}job|find (?:a )?job|need manpower support|i want to work (?:in )?this country)\b/.test(current)&&!buyer)offer="job_subcon";
   const previousOffer = earlier.slice().reverse().find(x => sellerRole(x) && !buyerProvidesMaterials(x, false) && !ownSite.test(x) && !requestsWork.test(x));
   const previousBuyer = earlier.some(x => ownSite.test(x) || requestsWork.test(x) || buyerProvidesMaterials(x, false));
   const listOfTrades = /^(?:hi |hello |boss )*(?:(?:hacking|demolition|disposal|haulage|plumbing|tiling|painting|electrical|carpentry|renovation) (?:and )?){1,4}(?:hacking|demolition|disposal|haulage|plumbing|tiling|painting|electrical|carpentry|renovation)(?: works?| services?)?$/.test(current);

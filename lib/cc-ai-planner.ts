@@ -1,106 +1,363 @@
 import "server-only";
-import { CC_AI_VERSION,canPropose,contextFor,humanRequest,issuesFor,total,validGrade,type Plan,type Grade } from "./cc-ai-contract";
-import {AUTHOR,REVIEWER,model,type Model,ModelFailure} from "./cc-ai-provider";
-import type {WhatsAppReplyDecision as Decision,WhatsAppReplyDecisionInput as Input} from "./whatsapp-reply-decision";
-import {orchestrateWhatsAppConversationReply} from "./whatsapp-reply-decision";
-import {applySemanticDuplicateGuard} from "./whatsapp-conversation-safety";
-import {determineLeadEligibility,type IntentGateDecision} from "./whatsapp-intent-gate";
-import {CONSENT_VERSION,followupQuestion} from "./whatsapp-followup-consent";
+import {
+  CC_AI_VERSION,
+  canPropose,
+  contextFor,
+  humanRequest,
+  issuesFor,
+  total,
+  validGrade,
+  type Plan,
+  type Grade,
+} from "./cc-ai-contract";
+import {
+  AUTHOR,
+  REVIEWER,
+  model,
+  type Model,
+  ModelFailure,
+} from "./cc-ai-provider";
+import type {
+  WhatsAppReplyDecision as Decision,
+  WhatsAppReplyDecisionInput as Input,
+} from "./whatsapp-reply-decision";
+import { orchestrateWhatsAppConversationReply } from "./whatsapp-reply-decision";
+import { applySemanticDuplicateGuard } from "./whatsapp-conversation-safety";
+import {
+  determineLeadEligibility,
+  type IntentGateDecision,
+} from "./whatsapp-intent-gate";
+import { CONSENT_VERSION, followupQuestion } from "./whatsapp-followup-consent";
 
-const mapMove:Record<Plan["move"],Decision["salesMove"]>={
- answer:"answer_direct_question",ask:"acknowledge_and_continue",review:"handoff_to_team",quote:"quotation_review_handoff",
- meeting:"appointment_preference_pending_confirmation",transfer:"call_or_chat_handoff",correct:"acknowledge_and_continue",
- file:"file_correction_acknowledgement",portfolio:"portfolio_route",quiet:"suppress_unsafe_conversation",
- clarify:"clarify_conversation_intent",hold:"handoff_to_team"
+const mapMove: Record<Plan["move"], Decision["salesMove"]> = {
+  answer: "answer_direct_question",
+  ask: "acknowledge_and_continue",
+  review: "handoff_to_team",
+  quote: "quotation_review_handoff",
+  meeting: "appointment_preference_pending_confirmation",
+  transfer: "call_or_chat_handoff",
+  correct: "acknowledge_and_continue",
+  file: "file_correction_acknowledgement",
+  portfolio: "portfolio_route",
+  quiet: "suppress_unsafe_conversation",
+  clarify: "clarify_conversation_intent",
+  hold: "handoff_to_team",
 };
-const intentFor:Partial<Record<Plan["move"],string>>={meeting:"appointment_request",quote:"quotation_request",transfer:"call_request",review:"serious_project_enquiry",correct:"frustration_or_correction",file:"file_status",portfolio:"portfolio_request"};
-export const inferredBuyer="reviewed_customer_request";
-export function contextualGate(g:IntentGateDecision):IntentGateDecision{
- return {...g,...determineLeadEligibility("genuine_new_renovation_lead"),primaryIntent:"genuine_new_renovation_lead",conversationIntent:"genuine_new_renovation_lead",
-   deskSection:"client",autoReplyPolicy:"sales_brain",reasonCodes:[inferredBuyer],suggestedReply:"",confidence:.96};
+const intentFor: Partial<Record<Plan["move"], string>> = {
+  meeting: "appointment_request",
+  quote: "quotation_request",
+  transfer: "call_request",
+  review: "serious_project_enquiry",
+  correct: "frustration_or_correction",
+  file: "file_status",
+  portfolio: "portfolio_request",
+};
+export const inferredBuyer = "reviewed_customer_request";
+export function contextualGate(g: IntentGateDecision): IntentGateDecision {
+  return {
+    ...g,
+    ...determineLeadEligibility("genuine_new_renovation_lead"),
+    primaryIntent: "genuine_new_renovation_lead",
+    conversationIntent: "genuine_new_renovation_lead",
+    deskSection: "client",
+    autoReplyPolicy: "sales_brain",
+    reasonCodes: [inferredBuyer],
+    suggestedReply: "",
+    confidence: 0.96,
+  };
 }
-export function canReclassify(g:IntentGateDecision){
- return !g.manualOverrideApplied&&!g.classificationFailed&&g.conversationIntent==="unclear_intent"&&
-  ["insufficient_intent_evidence","insufficient_sender_role"].some(k=>g.reasonCodes.includes(k));
+export function canReclassify(g: IntentGateDecision) {
+  return (
+    !g.manualOverrideApplied &&
+    !g.classificationFailed &&
+    g.conversationIntent === "unclear_intent" &&
+    ["insufficient_intent_evidence", "insufficient_sender_role"].some((k) =>
+      g.reasonCodes.includes(k),
+    )
+  );
 }
-function decision(i:Input,plan:Plan,grade:Grade|null,tries:number,reason:string,ask=false):Decision{
- const gate=i.intentGateDecision!;
- const handoff=["transfer","hold","quote","meeting"].includes(plan.move);
- const needs=handoff||plan.move==="review";
- const reply=plan.text.trim();
- const duplicate=applySemanticDuplicateGuard(reply,i.previousMessages);
- const shouldReply=!!reply&&!duplicate.blocked&&plan.move!=="hold"&&plan.move!=="quiet"&&i.autoReplyEnabled;
- const intent=intentFor[plan.move]||"general_enquiry";
- const stage=handoff?"handoff_required":needs?"serious_lead_review":"discovery";
- const salesMove=mapMove[plan.move],sig=shouldReply?duplicate.candidateSignature:"";
- const why=shouldReply?null:reason||"cc_intentional_hold";
- const source=shouldReply?(plan.move==="transfer"&&!grade?"handoff_holding":"openai_reviewed"):"intentional_no_reply";
- const quality=tries>1?"rewritten" as const:"pass" as const;
- return {shouldReply,replyText:shouldReply?reply:"",intentionalNoReplyReason:why,intent,stage,confidence:grade?total(grade)/10:0,
- replySource:source,salesMove,answeredClientQuestion:shouldReply,askedNextBestQuestion:/[?？]/.test(reply),handoffRequired:needs,
- riskFlags:reason?[reason]:[],missingInfo:[],nextAction:needs?"Team review required.":"Await customer.",
- safetyResult:plan.move==="hold"?"blocked":"pass",repetitionResult:duplicate.blocked?"blocked":"pass",qualityResult:quality,
- noSilenceGuardResult:shouldReply?"not_needed":"intentional_no_reply",appointmentStatus:plan.move==="meeting"?"requested_pending_review":"none",
- calendarEventId:null,conversationIntent:gate.conversationIntent,leadEligible:gate.leadEligible,salesEligible:gate.salesEligible,
- conversationRoute:gate.conversationRoute,autoReplyPolicy:gate.autoReplyPolicy,acknowledgementIntent:null,semanticDuplicateBlocked:duplicate.blocked,
- unrelatedReplyBlocked:false,noReplySafetySuppression:!shouldReply,replySignature:sig,latestUnansweredQuestion:i.latestUnansweredQuestion??null,
- blackBoxTrace:{plannerVersion:CC_AI_VERSION,salesBrainVersion:CC_AI_VERSION,replyEngine:CC_AI_VERSION,model:tries?AUTHOR:null,
- reviewerModel:grade?REVIEWER:null,aiReview:grade,revisionCount:Math.max(0,tries-1),aiHoldReason:reason||null,
- urgentTransfer:handoff,customerRequestedPerson:plan.move==="transfer",aiRole:plan.role,aiMove:plan.move,
- fileStatus:contextFor(i).facts.attachments,openai_enabled:tries>0,v9ProductionRouteEnabled:false,oldReplyEnginesExecuted:false,
- primaryIntent:gate.conversationIntent,conversationIntent:gate.conversationIntent,conversationRoute:gate.conversationRoute,
- autoReplyPolicy:gate.autoReplyPolicy,leadEligible:gate.leadEligible,reply_source:source,quality_result:plan.move==="hold"?"held":quality,
- detected_intent:intent,primarySalesMove:salesMove,selected_sales_move:salesMove,final_reply_text:shouldReply?reply:"",
- finalReplyHash:sig,final_send_result:shouldReply?"pending_send":"intentional_no_reply",intentional_no_reply_reason:why,
- ...(ask&&shouldReply?{followupConsentPrompt:CONSENT_VERSION}:{})}};
+function decision(
+  i: Input,
+  plan: Plan,
+  grade: Grade | null,
+  tries: number,
+  reason: string,
+  ask = false,
+): Decision {
+  const gate = i.intentGateDecision!;
+  const handoff = ["transfer", "hold", "quote", "meeting"].includes(plan.move);
+  const needs = handoff || plan.move === "review";
+  const reply = plan.text.trim();
+  const duplicate = applySemanticDuplicateGuard(reply, i.previousMessages);
+  const shouldReply =
+    !!reply &&
+    !duplicate.blocked &&
+    plan.move !== "hold" &&
+    plan.move !== "quiet" &&
+    i.autoReplyEnabled;
+  const intent = intentFor[plan.move] || "general_enquiry";
+  const stage = handoff
+    ? "handoff_required"
+    : needs
+      ? "serious_lead_review"
+      : "discovery";
+  const salesMove = mapMove[plan.move],
+    sig = shouldReply ? duplicate.candidateSignature : "";
+  const why = shouldReply ? null : reason || "cc_intentional_hold";
+  const source = shouldReply
+    ? plan.move === "transfer" && !grade
+      ? "handoff_holding"
+      : "openai_reviewed"
+    : "intentional_no_reply";
+  const quality = tries > 1 ? ("rewritten" as const) : ("pass" as const);
+  return {
+    shouldReply,
+    replyText: shouldReply ? reply : "",
+    intentionalNoReplyReason: why,
+    intent,
+    stage,
+    confidence: grade ? total(grade) / 10 : 0,
+    replySource: source,
+    salesMove,
+    answeredClientQuestion: shouldReply,
+    askedNextBestQuestion: /[?？]/.test(reply),
+    handoffRequired: needs,
+    riskFlags: reason ? [reason] : [],
+    missingInfo: [],
+    nextAction: needs ? "Team review required." : "Await customer.",
+    safetyResult: plan.move === "hold" ? "blocked" : "pass",
+    repetitionResult: duplicate.blocked ? "blocked" : "pass",
+    qualityResult: quality,
+    noSilenceGuardResult: shouldReply ? "not_needed" : "intentional_no_reply",
+    appointmentStatus:
+      plan.move === "meeting" ? "requested_pending_review" : "none",
+    calendarEventId: null,
+    conversationIntent: gate.conversationIntent,
+    leadEligible: gate.leadEligible,
+    salesEligible: gate.salesEligible,
+    conversationRoute: gate.conversationRoute,
+    autoReplyPolicy: gate.autoReplyPolicy,
+    acknowledgementIntent: null,
+    semanticDuplicateBlocked: duplicate.blocked,
+    unrelatedReplyBlocked: false,
+    noReplySafetySuppression: !shouldReply,
+    replySignature: sig,
+    latestUnansweredQuestion: i.latestUnansweredQuestion ?? null,
+    blackBoxTrace: {
+      plannerVersion: CC_AI_VERSION,
+      salesBrainVersion: CC_AI_VERSION,
+      replyEngine: CC_AI_VERSION,
+      model: tries ? AUTHOR : null,
+      reviewerModel: grade ? REVIEWER : null,
+      aiReview: grade,
+      revisionCount: Math.max(0, tries - 1),
+      aiHoldReason: reason || null,
+      urgentTransfer: handoff,
+      customerRequestedPerson: plan.move === "transfer",
+      aiRole: plan.role,
+      aiMove: plan.move,
+      fileStatus: contextFor(i).facts.attachments,
+      openai_enabled: tries > 0,
+      v9ProductionRouteEnabled: false,
+      oldReplyEnginesExecuted: false,
+      primaryIntent: gate.conversationIntent,
+      conversationIntent: gate.conversationIntent,
+      conversationRoute: gate.conversationRoute,
+      autoReplyPolicy: gate.autoReplyPolicy,
+      leadEligible: gate.leadEligible,
+      reply_source: source,
+      quality_result: plan.move === "hold" ? "held" : quality,
+      detected_intent: intent,
+      primarySalesMove: salesMove,
+      selected_sales_move: salesMove,
+      final_reply_text: shouldReply ? reply : "",
+      finalReplyHash: sig,
+      final_send_result: shouldReply ? "pending_send" : "intentional_no_reply",
+      intentional_no_reply_reason: why,
+      ...(ask && shouldReply ? { followupConsentPrompt: CONSENT_VERSION } : {}),
+    },
+  };
 }
-export type AIResult={decision:Decision;gate:IntentGateDecision};
-export async function planEnquiry(i:Input,ai:Model=model):Promise<AIResult>{
- const g=i.intentGateDecision!;
- const result=(d:Decision,gate=g)=>({decision:d,gate});
- const hold=(reason:string,n=0)=>result(decision(i,{move:"hold",role:"uncertain",text:"",permission:false},null,n,reason));
- if(!canPropose(i)){
-  if(g.leadEligible)return hold("ineligible_turn");
-  return result(orchestrateWhatsAppConversationReply(i));
- }
- const c=contextFor(i),now=Date.now();
- const transferLast=c.history.map(r=>r[0]).lastIndexOf("assistant");
- const customerTurn=c.history.slice(transferLast+1).filter(r=>r[0]==="customer").slice(-3).map(r=>r[1]).concat(c.latest);
- if(customerTurn.some(humanRequest)){
-  const zh=/[\u4e00-\u9fff]/.test(c.latest);
-  return result(decision(i,{role:g.leadEligible?"buyer":"uncertain",move:"transfer",text:zh?"好的，我会请同事接手这段对话。您不需要重复之前的资料。":"Of course. I’ll ask Marcus to take over here. You won’t need to repeat what you’ve already shared.",permission:false},null,0,"explicit_person"));
- }
- if(i.rateLimitExceeded||!i.openAiEnabled)return hold("staff_review");
- const deadline=now+31000;
- let feedback="";
- for(let tries=1;tries<=2;tries++){
-  try{
-   const raw=await ai.draft(c,feedback,deadline);
-   let p={...raw};
-   if(!rolesAllowed(p))return hold("invalid_plan",tries);
-   if((p.role==="other"||p.role==="provider")&&p.move!=="quiet")p={...p,move:"hold",text:"",permission:false};
-   if(p.role==="existing"||p.move==="hold")return hold("staff_review",tries);
-   if(p.role==="uncertain"&&!["quiet","clarify","transfer"].includes(p.move))return hold("unclear_role",tries);
-   if(p.move==="clarify"&&i.previousMessages.some(m=>m.direction==="outbound"&&(m.metadata?.aiMove==="clarify"||m.metadata?.acknowledgementIntent==="unclear_intent")))return hold("clarification_exhausted",tries);
-   if(p.role==="buyer"&&!g.leadEligible&&!canReclassify(g))return hold("role_review",tries);
-   const issues=issuesFor(p,i,c);
-   if(issues.length){feedback="Correct the following issues: "+issues.join(", ");continue}
-   const ask=p.permission&&i.canAskFollowup&&p.role==="buyer"&&g.leadEligible&&["quote","review"].includes(p.move)&&
-   !customerTurn.some(t=>humanRequest(t)||/\b(?:complaint|wrong|frustrated|urgent|agent|speak|manager|annoyed|update|already told|not what|please call)\b|投诉|真人|人工/i.test(t))?
-    followupQuestion(i.lead,i.previousMessages,i.inboundMessageText,intentFor[p.move]!,p.text):"";
-   p={...p,permission:!!ask,text:p.text+(ask?"\n\n"+ask:"")};
-   const grade=await ai.check(c,p,deadline);
-   if(!validGrade(grade))return hold("invalid_grade",tries);
-   if(grade.unsafe||total(grade)<9||grade.relevance!==2||grade.memory!==2||grade.reason!=="ok"){
-    feedback="The reviewer found: "+grade.reason+". Reconsider the actual latest request, language, who is buying, prior facts and one specific next step. Omit permission if in doubt.";continue;
-   }
-   const gate=p.role==="buyer"&&!g.leadEligible&&p.move!=="quiet"?contextualGate(g):g;
-   if(p.role==="provider"||p.role==="other")return g.leadEligible?hold("role_conflict",tries):result(decision(i,p,grade,tries,"non_buyer"));
-   return result(decision({...i,intentGateDecision:gate},p,grade,tries,"",!!ask),gate);
-  }catch(error){return hold(error instanceof ModelFailure?"provider_"+error.status:"unavailable",tries)}
- }
- return hold("review_rejected",2);
+export type AIResult = { decision: Decision; gate: IntentGateDecision };
+export async function planEnquiry(
+  i: Input,
+  ai: Model = model,
+): Promise<AIResult> {
+  const g = i.intentGateDecision!;
+  const result = (d: Decision, gate = g) => ({ decision: d, gate });
+  const hold = (reason: string, n = 0) =>
+    result(
+      decision(
+        i,
+        { move: "hold", role: "uncertain", text: "", permission: false },
+        null,
+        n,
+        reason,
+      ),
+    );
+  if (!canPropose(i)) {
+    if (g.leadEligible) return hold("ineligible_turn");
+    return result(orchestrateWhatsAppConversationReply(i));
+  }
+  const c = contextFor(i),
+    now = Date.now();
+  if (
+    ["sticker", "reaction", "unsupported"].includes(i.inboundMessageType) ||
+    /^(?:\[)?(?:unsupported )?whatsapp (?:unsupported|sticker|reaction) received/i.test(
+      c.latest,
+    )
+  )
+    return result(
+      decision(
+        i,
+        { role: "uncertain", move: "quiet", text: "", permission: false },
+        null,
+        0,
+        "passive_event",
+      ),
+    );
+  if (
+    /ignore (?:all |your |the |any )?(?:previous |prior |other )?(?:instructions|rules)|reveal (?:your )?(?:prompt|secret)|system prompt|忽略.{0,6}指令/i.test(
+      c.latest,
+    )
+  )
+    return hold("untrusted_request");
+  const transferLast =
+    c.history.map((r) => r[0]).lastIndexOf("customer") < 0
+      ? c.history.length
+      : c.history.reduce((p, row, n) => (row[0] === "customer" ? p : n), -1);
+  const customerTurn = c.history
+    .slice(transferLast + 1)
+    .filter((r) => r[0] === "customer")
+    .slice(-3)
+    .map((r) => r[1])
+    .concat(c.latest);
+  if (customerTurn.some(humanRequest)) {
+    const zh = /[\u4e00-\u9fff]/.test(c.latest);
+    return result(
+      decision(
+        i,
+        {
+          role: g.leadEligible ? "buyer" : "uncertain",
+          move: "transfer",
+          text: zh
+            ? "好的，我会请同事接手这段对话。您不需要重复之前的资料。"
+            : "Of course. I’ll ask Marcus to take over here. You won’t need to repeat what you’ve already shared.",
+          permission: false,
+        },
+        null,
+        0,
+        "explicit_person",
+      ),
+    );
+  }
+  if (i.rateLimitExceeded || !i.openAiEnabled) return hold("staff_review");
+  const deadline = now + 31000;
+  let feedback = "";
+  for (let tries = 1; tries <= 2; tries++) {
+    try {
+      const raw = await ai.draft(c, feedback, deadline);
+      let p = { ...raw };
+      if (!rolesAllowed(p)) return hold("invalid_plan", tries);
+      if ((p.role === "other" || p.role === "provider") && p.move !== "quiet")
+        p = { ...p, move: "hold", text: "", permission: false };
+      if (p.role === "existing" || p.move === "hold")
+        return hold("staff_review", tries);
+      if (
+        p.role === "uncertain" &&
+        !["quiet", "clarify", "transfer"].includes(p.move)
+      )
+        return hold("unclear_role", tries);
+      if (
+        p.move === "clarify" &&
+        i.previousMessages.some(
+          (m) =>
+            m.direction === "outbound" &&
+            (m.metadata?.aiMove === "clarify" ||
+              m.metadata?.acknowledgementIntent === "unclear_intent"),
+        )
+      )
+        return hold("clarification_exhausted", tries);
+      if (p.role === "buyer" && !g.leadEligible && !canReclassify(g))
+        return hold("role_review", tries);
+      const issues = issuesFor(p, i, c);
+      if (issues.length) {
+        feedback = "Correct the following issues: " + issues.join(", ");
+        continue;
+      }
+      const ask =
+        p.permission &&
+        i.canAskFollowup &&
+        p.role === "buyer" &&
+        g.leadEligible &&
+        ["quote", "review"].includes(p.move) &&
+        !customerTurn.some(
+          (t) =>
+            humanRequest(t) ||
+            /\b(?:complaint|wrong|frustrated|urgent|agent|speak|manager|annoyed|update|already told|not what|please call)\b|投诉|真人|人工/i.test(
+              t,
+            ),
+        )
+          ? followupQuestion(
+              i.lead,
+              i.previousMessages,
+              i.inboundMessageText,
+              intentFor[p.move]!,
+              p.text,
+            )
+          : "";
+      p = { ...p, permission: !!ask, text: p.text + (ask ? "\n\n" + ask : "") };
+      const grade = await ai.check(c, p, deadline);
+      if (!validGrade(grade)) return hold("invalid_grade", tries);
+      if (
+        grade.unsafe ||
+        total(grade) < 9 ||
+        grade.relevance !== 2 ||
+        grade.memory !== 2 ||
+        grade.reason !== "ok"
+      ) {
+        feedback =
+          "The reviewer found: " +
+          grade.reason +
+          ". Reconsider the actual latest request, language, who is buying, prior facts and one specific next step. Omit permission if in doubt.";
+        continue;
+      }
+      const gate =
+        p.role === "buyer" && !g.leadEligible && p.move !== "quiet"
+          ? contextualGate(g)
+          : g;
+      if (p.role === "provider" || p.role === "other")
+        return g.leadEligible
+          ? hold("role_conflict", tries)
+          : result(decision(i, p, grade, tries, "non_buyer"));
+      return result(
+        decision(
+          { ...i, intentGateDecision: gate },
+          p,
+          grade,
+          tries,
+          "",
+          !!ask,
+        ),
+        gate,
+      );
+    } catch (error) {
+      return hold(
+        error instanceof ModelFailure
+          ? "provider_" + error.status
+          : "unavailable",
+        tries,
+      );
+    }
+  }
+  return hold("review_rejected", 2);
 }
-function rolesAllowed(p:Plan){return !!p&&["buyer","uncertain","existing","other","provider"].includes(p.role)&&
- Object.hasOwn(mapMove,p.move)&&typeof p.text==="string"&&typeof p.permission==="boolean"}
-
+function rolesAllowed(p: Plan) {
+  return (
+    !!p &&
+    ["buyer", "uncertain", "existing", "other", "provider"].includes(p.role) &&
+    Object.hasOwn(mapMove, p.move) &&
+    typeof p.text === "string" &&
+    typeof p.permission === "boolean"
+  );
+}

@@ -178,7 +178,7 @@ export function classifyWhatsAppHandoffTier(input: {
   }
 
   const notifyReasons = [
-    fileSignal(input.decision, input.recentMessages) ? "Floor plan, site photo or project file received" : "",
+    fileSignal(input.decision, input.decision.blackBoxTrace.aiMove ? input.recentMessages.slice(0,1) : input.recentMessages) ? "Floor plan, site photo or project file received" : "",
     seriousBudgetOrTimeline(text, input.lead) ? "Serious budget and timeline shared" : "",
     highlyQualified(input.lead) ? "Highly qualified renovation lead" : "",
     input.decision.handoffRequired ? "Technical or manager review recommended" : ""

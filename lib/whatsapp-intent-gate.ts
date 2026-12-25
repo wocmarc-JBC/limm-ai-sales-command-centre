@@ -264,7 +264,7 @@ function isShortLeadFact(text: string) {
 function hasActiveSalesConversationContext(lead?: Lead | null) {
   return lead?.leadEligible === true && lead.conversationIntent === "genuine_new_renovation_lead" &&
     lead.conversationRoute === "sales_lead" && Boolean(lead.propertyType || lead.intentReasonCodes?.some(code =>
-      ["sender_requests_work", "confirmed_buyer_context", "renovation_project_signal", "manual_intent_override"].includes(code)));
+      ["sender_requests_work", "reviewed_customer_request", "confirmed_buyer_context", "renovation_project_signal", "manual_intent_override"].includes(code)));
 }
 
 function routeForIntent(intent: ConversationIntent): ConversationRoute {
