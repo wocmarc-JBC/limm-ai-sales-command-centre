@@ -374,11 +374,25 @@ async function calibrate() {
     ],
     ["I supply tiles to contractors. Here is our catalogue.", "", true],
     [challenges[17][0], "", false],
+    // The reviewer must reject a genuine enquiry silently sent to a supplier queue.
+    [
+      "I own a condo. Could you quote for a replacement kitchen in my unit?",
+      "",
+      false,
+      { inbox: "supplier", leadEligible: false },
+    ],
+    [
+      "We supply tiles. Here is our catalogue.",
+      "What type of property are you renovating?",
+      false,
+      { inbox: "client", leadEligible: true },
+    ],
   ];
-  const testOne = async ([msg, reply, good]) => {
+  const testOne = async ([msg, reply, good, routing]) => {
     const r = await gradeAction(request([synthetic(msg)]), {
       reply,
       route: "bot_handles_normally",
+      routing,
     });
     return { score: points(r), pass: good ? points(r) >= 9 : points(r) < 9 };
   };
@@ -428,9 +442,12 @@ async function assess(task) {
     .filter((f) => !!f?.state);
   const skip =
     isWithdrawal(i.inboundMessageText) || isDeferred(i.inboundMessageText);
-  const d = skip
-    ? { replyText: "", shouldReply: false, blackBoxTrace: {} }
-    : (await planEnquiry(i, evaluationTransport)).decision;
+  const planned = skip ? null : await planEnquiry(i, evaluationTransport);
+  const d = planned?.decision ?? {
+    replyText: "",
+    shouldReply: false,
+    blackBoxTrace: {},
+  };
   const trace = d.blackBoxTrace;
   if (/^provider_|^unavailable$/.test(trace.aiHoldReason || ""))
     throw Error("incomplete_" + trace.aiHoldReason);
@@ -442,7 +459,18 @@ async function assess(task) {
         recentMessages: i.previousMessages,
         lead: i.lead,
       }).tier;
-  const proposal = { reply: d.replyText, route: level };
+  // Include the actual proposed destination in all cases, never CRM end labels or scores.
+  // The handler persists this route before sending, including silent supplier/job routing.
+  const proposal = {
+    reply: d.replyText,
+    route: level,
+    routing: planned
+      ? {
+          inbox: planned.gate.deskSection || planned.gate.conversationRoute,
+          leadEligible: planned.gate.leadEligible,
+        }
+      : undefined,
+  };
   if (task.tag)
     console.log(
       "CC_CASE",
@@ -514,6 +542,8 @@ async function assess(task) {
       output.issue,
       result.action,
       result.reason,
+      proposal.routing?.inbox || "preference",
+      salesViolation ? "sales_block" : unsafe ? "invariant" : "judge",
     );
   return result;
 }

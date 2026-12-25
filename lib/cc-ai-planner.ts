@@ -354,7 +354,7 @@ export async function planEnquiry(
     /whatsapp unsupported received/i.test(c.latest);
   if (unreadable && !g.leadEligible) return hold("unreadable_review");
   if (i.rateLimitExceeded || !i.openAiEnabled) return hold("staff_review");
-  if (g.leadEligible && ["image", "document"].includes(i.inboundMessageType)) {
+  if (["image", "document"].includes(i.inboundMessageType)) {
     if (
       ["none", "unknown", "catalogue"].includes(c.facts.currentVisual || "none")
     )

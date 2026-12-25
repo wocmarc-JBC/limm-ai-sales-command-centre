@@ -9,6 +9,7 @@ const files = [
   "package.json",
   "package-lock.json",
   "next.config.mjs",
+  "scripts/verify_cc_media_build.mjs",
   "lib/cc-operator-mail.ts",
   "lib/cc-visual.ts",
   "lib/data/supabase-admin.ts",

@@ -188,3 +188,20 @@ assert(
 console.log(
   "PASS address after walk-up apartment and follow-up questions in both languages",
 );
+
+const ambiguous = [
+  synthetic("I doing tiling work living room and toilet wall"),
+  {
+    ...synthetic("[WhatsApp image received]", 1),
+    metadata: { messageType: "image" },
+  },
+];
+const unsure = request(ambiguous);
+assert(
+  !["supplier", "job_subcon"].includes(unsure.intentGateDecision.deskSection),
+);
+const held = (await planEnquiry(unsure, offline)).decision;
+assert(held.blackBoxTrace.urgentTransfer && !held.shouldReply);
+console.log(
+  "PASS unclear work descriptions cannot send a potential client upload to the subcontractor desk",
+);

@@ -29,11 +29,22 @@ const securityHeaders = [
   { key: "Cross-Origin-Resource-Policy", value: "same-origin" }
 ];
 
+// Both the webhook and the scheduled retry worker use the same project previewer.
+const previewAssets = [
+  "./lib/cc-pdf-worker.cjs",
+  "./node_modules/@hyzyla/pdfium/dist/pdfium.wasm",
+  "./node_modules/@hyzyla/pdfium/dist/index.cjs",
+  "./node_modules/@hyzyla/pdfium/package.json"
+];
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
   serverExternalPackages: ["@hyzyla/pdfium","sharp"],
-  outputFileTracingIncludes: { "/api/whatsapp/**": ["./lib/cc-pdf-worker.cjs","./node_modules/@hyzyla/pdfium/dist/pdfium.wasm","./node_modules/@hyzyla/pdfium/dist/index.cjs","./node_modules/@hyzyla/pdfium/package.json"] },
+  outputFileTracingIncludes: {
+    "/api/whatsapp/webhook": previewAssets,
+    "/api/operations/whatsapp-jobs": previewAssets
+  },
   typedRoutes: true,
   async headers() {
     return [{ source: "/(.*)", headers: securityHeaders }];
