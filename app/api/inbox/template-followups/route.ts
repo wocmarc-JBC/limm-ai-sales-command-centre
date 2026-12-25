@@ -1,3 +1,4 @@
+import { isWithdrawal } from "@/lib/whatsapp-followup-consent";
 import { createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { requirePermission } from "@/lib/auth/session";
@@ -66,8 +67,8 @@ async function hasOptOutSinceConsent(input: NonNullable<Awaited<ReturnType<typeo
     .eq("channel", "whatsapp")
     .gte("created_at", consentedAt)
     .order("created_at", { ascending: false }).limit(500);
-  if (error) throw new Error("opt_out_check_unavailable");
-  return (data ?? []).some((message) => OPT_OUT_PATTERN.test(String(message.body ?? "")));
+  if (error || !data || data.length>=500) throw new Error("opt_out_check_unavailable");
+  return (data ?? []).some((message) => OPT_OUT_PATTERN.test(String(message.body ?? "")) || isWithdrawal(String(message.body ?? "")));
 }
 
 async function hasInternalBlock(input: NonNullable<Awaited<ReturnType<typeof getLeadContext>>>) {
@@ -277,6 +278,11 @@ export async function POST(request: NextRequest) {
 
   let providerMessageId = "";
   try {
+    const finalConsent=await getConsent(context);
+    if (finalConsent?.status!=="OPTED_IN" || finalConsent.consented_at!==consent.consented_at ||
+        await hasOptOutSinceConsent(context,String(finalConsent.consented_at))) {
+      throw new Error("permission_changed_before_send");
+    }
     const sent = await sendMetaApprovedFollowup(context.lead.phone);
     providerMessageId = sent.providerMessageId;
     await context.admin.from("whatsapp_desk_send_requests").update({

@@ -1,4 +1,5 @@
 import { classifyConversationIntent } from "@/lib/whatsapp-intent-gate";
+import { CONSENT_VERSION, consentAskingEnabled, consentChecks } from "@/lib/whatsapp-followup-consent";
 import { SENDER_ROLE_VERSION } from "@/lib/whatsapp-sender-role";
 import { NextResponse } from "next/server";
 import { getCalendarRuntime } from "@/lib/calendar-config";
@@ -273,6 +274,11 @@ export async function GET() {
           ? "ready"
           : "webhook_app_secret_missing",
       senderRoleVersion: SENDER_ROLE_VERSION,
+      followupConsentVersion: CONSENT_VERSION,
+      followupConsentChecks: consentChecks(),
+      followupConsentAskingEnabled: consentAskingEnabled(),
+      followupConsentRegistryConfigured: hasSupabaseAdminEnv(),
+      automaticTemplateFollowupsEnabled: process.env.WHATSAPP_TEMPLATE_FOLLOWUPS_AUTO_ENABLED === "true",
       senderRoleChecks: { passed, total: roleChecks.length },
       intentGateAvailable: true,
       leadEligibilityGateAvailable: true,

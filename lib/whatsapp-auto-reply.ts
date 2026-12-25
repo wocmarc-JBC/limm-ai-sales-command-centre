@@ -1,4 +1,6 @@
 import "server-only";
+import { canAskFollowup, recordPreference, reconcilePreference } from "@/lib/data/whatsapp-consent-repository";
+import { CONSENT_VERSION, preferenceTurn, availableInHistory, consentAskingEnabled } from "@/lib/whatsapp-followup-consent";
 
 import {
   getWhatsAppSendPayloadSummary,
@@ -290,6 +292,9 @@ export async function handleWhatsAppInboundMessage(
   }
   logWhatsApp("whatsapp_dedupe_checked", { providerMessageId, duplicate: Boolean(duplicate) });
   if (duplicate) {
+    if (duplicate.direction==="inbound" && duplicate.metadata?.consentCaptureVersion===CONSENT_VERSION) {
+      await reconcilePreference(duplicate);
+    }
     return {
       providerMessageId,
       leadId: duplicate.leadId,
@@ -345,6 +350,9 @@ export async function handleWhatsAppInboundMessage(
         mediaId: message.mediaId,
         isVoiceMessage: message.isVoiceMessage,
         businessPhoneNumberId: message.businessPhoneNumberId,
+        consentCaptureVersion: CONSENT_VERSION,
+        ...(message.quotedProviderMessageId ? {quotedProviderMessageId: message.quotedProviderMessageId} : {}),
+        ...(message.forwarded ? {forwarded: true} : {}),
         providerMessageId,
         rawInboundSavedBeforeIntentClassification: true
       }
@@ -391,6 +399,14 @@ export async function handleWhatsAppInboundMessage(
     logWhatsAppError("intent_context_load", {providerMessageId,leadId:lead.id,reason:safeError(error)});
     return stopForRole("sender_context_unavailable",true);
   }
+
+  // A preference-only response is not a new sales enquiry. Persist even
+  // during a handoff, without resuming the bot or changing the lead's desk.
+  const preferenceOnly = (id:string):WhatsAppInboundHandleResult => ({
+    providerMessageId,leadId:id,status:"auto_reply_disabled",reason:"followup_preference_only",
+    reply:"",terminalOutcome:"intentional_no_send",externalSendAttempted:false
+  });
+  if (await recordPreference(savedInboundMessage,recentMessages)) return preferenceOnly(lead.id);
 
   let intentGate = classifyConversationIntent({
     currentMessageText: inboundBody,
@@ -689,6 +705,7 @@ export async function handleWhatsAppInboundMessage(
     const latestPlanningInboundIdentity = latestPlanningInbound?.providerMessageId || latestPlanningInbound?.id || "";
     const currentInboundIdentity = providerMessageId || savedInboundMessage.id;
     if (latestPlanningInbound && latestPlanningInboundIdentity !== currentInboundIdentity) {
+      if (preferenceTurn(latestPlanningInbound,recentMessages)) return preferenceOnly(lead.id);
       const latestLeadControl = await getWhatsAppLeadControlState(lead.id);
       if (!latestLeadControl) throw new Error("Lead control state unavailable while consolidating the inbound WhatsApp burst.");
       lead = applyLeadControlState(lead, latestLeadControl);
@@ -763,7 +780,9 @@ export async function handleWhatsAppInboundMessage(
 
   logWhatsApp("whatsapp_reply_decision_started", { providerMessageId, leadId: lead.id });
   logWhatsApp("whatsapp_auto_reply_generate_started", { providerMessageId, leadId: lead.id });
-  const decision = orchestrateWhatsAppConversationReply({
+  const planningInput = {
+    canAskFollowup: consentAskingEnabled() && intentGate.leadEligible &&
+      !rateLimitWarning && availableInHistory(replyPlanningMessages),
     inboundMessageText: replyInboundBody,
     inboundMessageType: replyInboundMessageType,
     lead,
@@ -775,7 +794,13 @@ export async function handleWhatsAppInboundMessage(
     providerMessageId: replyTriggerProviderMessageId,
     intentGateDecision: intentGate,
     latestUnansweredQuestion
-  });
+  };
+  let decision = orchestrateWhatsAppConversationReply(planningInput);
+  // Consult the full history only for turns which can actually ask. On
+  // unverified permission state, keep the original project reply available.
+  if (decision.blackBoxTrace.followupConsentPrompt && !await canAskFollowup(lead,replyPlanningMessages)) {
+    decision=orchestrateWhatsAppConversationReply({...planningInput,canAskFollowup:false});
+  }
   await auditReplyDecisionTrace({ leadId: lead.id, providerMessageId, decision });
   let reply = decision.replyText;
   const finalValidationFallbackEligible =
@@ -1420,6 +1445,9 @@ export async function handleWhatsAppInboundMessage(
         verified.autoReplyPolicy === decision.autoReplyPolicy && verified.leadEligible === decision.leadEligible &&
         (verified.leadEligible || (decision.replySource === "intent_gate_policy" && verified.suggestedReply===reply)) &&
         !applySemanticDuplicateGuard(reply,messages).blocked;
+      if (authorized && decision.blackBoxTrace.followupConsentPrompt) {
+        authorized = await canAskFollowup(liveLead,messages);
+      }
     }
   } catch { roleCheckFailed=true; }
   if (!authorized) {
@@ -1496,6 +1524,10 @@ export async function handleWhatsAppInboundMessage(
         completionStatus: "pending",
         expectedPostcondition: completionReceipt.expectedPostcondition,
         ...decision.blackBoxTrace,
+        ...(decision.blackBoxTrace.followupConsentPrompt ? {
+          businessPhoneNumberId: message.businessPhoneNumberId,
+          followupConsentPrompt: reply===decision.blackBoxTrace.final_reply_text ? CONSENT_VERSION : null
+        } : {}),
         final_send_result: "provider_accepted_pending_delivery"
       }
     });

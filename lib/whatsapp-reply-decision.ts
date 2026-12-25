@@ -1,3 +1,4 @@
+import { CONSENT_VERSION, followupQuestion } from "@/lib/whatsapp-followup-consent";
 import type { Lead, LeadMessage } from "@/lib/types";
 import {
   applyHumanTakeoverGuard,
@@ -64,6 +65,7 @@ export interface WhatsAppReplyDecisionInput {
   lead: Lead;
   previousMessages: LeadMessage[];
   autoReplyEnabled: boolean;
+  canAskFollowup?: boolean;
   openAiEnabled: boolean;
   calendarEventId?: string | null;
   rateLimitExceeded?: boolean;
@@ -397,6 +399,7 @@ export function orchestrateWhatsAppConversationReply(input: WhatsAppReplyDecisio
     : input.inboundMessageText;
   const v9 = buildV9WhatsAppSalesBrainDecision({
     inboundMessageText: plannerInboundText,
+    canAskFollowup: input.canAskFollowup,
     inboundMessageType: input.inboundMessageType,
     lead: input.lead,
     previousMessages: input.previousMessages,
@@ -406,13 +409,17 @@ export function orchestrateWhatsAppConversationReply(input: WhatsAppReplyDecisio
   });
   const humanGuard = applyHumanTakeoverGuard({ botPaused: input.lead.botPaused });
   const replyQuality = improveWhatsAppReplyQuality({
-  candidateReply: v9.replyText,
-  inboundMessageText: input.inboundMessageText,
-  intent: v9.intent,
-  lead: input.lead,
-  previousMessages: input.previousMessages
-});
-const candidateReply = replyQuality.replyText;
+    candidateReply: v9.replyText,
+    inboundMessageText: input.inboundMessageText,
+    intent: v9.intent,
+    lead: input.lead,
+    previousMessages: input.previousMessages
+  });
+  const question = input.canAskFollowup && input.autoReplyEnabled && v9.shouldSendAutoReply &&
+    v9.replySource==="v9_clean_core" && !shouldRecoverPriorQuestion && !humanGuard.blocked && !gate.classificationFailed &&
+    gate.deskSection==="client" && !input.rateLimitExceeded && !v9.trace.handoffLockActive && v9.trace.clientPatience==="normal" && Number(v9.trace.repeatedQuestionCount??0)<2
+    ? followupQuestion(input.lead,input.previousMessages,input.inboundMessageText,v9.intent,replyQuality.replyText) : "";
+  const candidateReply = question ? replyQuality.replyText + "\n\n" + question : replyQuality.replyText;
   const semantic = v9.shouldSendAutoReply && candidateReply.trim()
     ? applySemanticDuplicateGuard(candidateReply, input.previousMessages)
     : semanticPass(candidateReply);
@@ -438,7 +445,7 @@ const candidateReply = replyQuality.replyText;
     replySource: shouldReply ? v9.replySource : "intentional_no_reply",
     salesMove: semantic.blocked || humanGuard.blocked ? "suppress_unsafe_conversation" : v9.salesMove,
     answeredClientQuestion: replyQuality.answeredDirectQuestion || v9.answeredClientQuestion,
-    askedNextBestQuestion: replyQuality.askedNextBestQuestion,
+    askedNextBestQuestion: Boolean(question) || replyQuality.askedNextBestQuestion,
     handoffRequired: v9.handoffRequired || replyQuality.handoffRequired,
     riskFlags: v9.riskFlags,
     missingInfo: v9.missingInfo,
@@ -472,6 +479,7 @@ const candidateReply = replyQuality.replyText;
       plannerVersion: "v9_clean_core",
       plannerInboundRecoveredLatestQuestion: shouldRecoverPriorQuestion,
       plannerInboundText,
+      ...(shouldReply && question ? {followupConsentPrompt: CONSENT_VERSION} : {}),
       replyQualityGate: replyQuality,
       semanticDuplicateGuard: semantic,
       semanticDuplicateBlocked: semantic.blocked,

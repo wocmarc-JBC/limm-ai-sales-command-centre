@@ -81,7 +81,7 @@ function readableTemplate(record: Record<string, any>): MetaFollowupTemplate {
       && category === FOLLOWUP_TEMPLATE_CATEGORY
       && status === "APPROVED"
       && !/\{\{\s*\d+\s*\}\}/.test(String(body))
-      && Boolean(body)
+      && String(body).trim() === FOLLOWUP_TEMPLATE_BODY.trim()
   };
 }
 

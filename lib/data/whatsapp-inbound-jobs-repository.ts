@@ -1,4 +1,6 @@
 import "server-only";
+import { reconcilePreference } from "./whatsapp-consent-repository";
+import { prompted } from "@/lib/whatsapp-followup-consent";
 
 import { getSupabaseAdminClient } from "./supabase-admin";
 import { findLeadMessageByProviderId } from "./lead-messages-repository";
@@ -304,6 +306,9 @@ export async function applyWhatsAppDeliveryStatuses(statuses: ParsedWhatsAppStat
           errorTitle: status.errorTitle
         }
       });
+    }
+    if (message && prompted(message) && ["delivered","read"].includes(status.status)) {
+      await reconcilePreference(message);
     }
   }
   return statuses.length;

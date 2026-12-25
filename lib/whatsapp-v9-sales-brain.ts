@@ -78,6 +78,7 @@ export interface V9SalesMemory {
 }
 
 export interface V9WhatsAppSalesBrainInput {
+  canAskFollowup?: boolean;
   inboundMessageText: string;
   inboundMessageType: string;
   lead: Lead;
@@ -1094,6 +1095,11 @@ function composeSalesReadyHandoffReply(intent: V9SalesReadyIntent, memory: V9Sal
     if (!hasSpecificScope(memory)) {
       return "Yes, we can move this to quotation review. I'll get Marcus to review it. What property type and renovation scope should the quotation cover?";
     }
+    if (input.canAskFollowup) {
+      const subject=project.replace(/ works enquiry$| enquiry$/, "");
+      const detail=floorReceived ? "I've noted the floor plan." : "A floor plan would help if you have one.";
+      return `Yes, I'll ask Marcus to review ${subject} for a quote. ${detail}`;
+    }
     if (!floorReceived) {
       return `Yes, we can move ${project} to quotation review. I'll get Marcus to review it; please send the floor plan if available.`;
     }
@@ -1173,6 +1179,9 @@ function composeFirstTouchReply(intent: string, memory: V9SalesMemory, input: V9
       ["provided", "received", "client_claimed_sent"].includes(memory.design_reference_status)
     ) {
       return `Thanks for sharing. ${DREAM_HOME_PHRASE} ${nextUsefulInfoSentence(memory)}`;
+    }
+    if (input.canAskFollowup) {
+      return "Thanks for sharing the details. A floor plan or a few photos would help our team review the scope.";
     }
     return `Thanks for sharing. ${DREAM_HOME_PHRASE} You may send us the floor plan, site photos, and any reference images here first, and we'll review the scope from there.`;
   }

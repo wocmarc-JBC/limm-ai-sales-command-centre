@@ -14,7 +14,11 @@ assert.match(gate, /capQuestions/);
 assert.match(gate, /questionCount/);
 assert.match(gate, /laminated wall cladding/);
 assert.match(gate, /We can assess the wall hacking/);
-assert.match(gate, /Three months may be possible/);
+// Timeline advice must depend on project details. The old stock three-month
+// sentence was retired by the grounded-reply release.
+assert.match(gate, /isExplicitTimelineQuestion\(text\)/);
+assert.match(gate, /timeline depends on the actual scope/);
+assert.doesNotMatch(gate, /Three months may be possible/);
 assert.match(gate, /We already have the files you sent/);
 assert.match(gate, /stopped the intake questions/);
 

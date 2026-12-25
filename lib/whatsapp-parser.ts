@@ -11,6 +11,8 @@ export type ParsedWhatsAppMessage = {
   isVoiceMessage: boolean;
   contactName: string;
   businessPhoneNumberId: string;
+  quotedProviderMessageId?: string;
+  forwarded?: boolean;
 };
 
 export type ParsedWhatsAppStatus = {
@@ -66,6 +68,8 @@ export function parseWhatsAppInbound(payload: any): ParsedWhatsAppMessage[] {
           mediaId,
           isVoiceMessage: type === "voice" || (type === "audio" && Boolean(message?.audio?.voice)),
           contactName: String(contact?.profile?.name ?? ""),
+          ...(message?.context?.id ? { quotedProviderMessageId: String(message.context.id) } : {}),
+          ...(message?.context?.forwarded || message?.context?.frequently_forwarded ? {forwarded:true} : {}),
           businessPhoneNumberId: String(value?.metadata?.phone_number_id ?? "")
         });
       }

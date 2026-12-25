@@ -15,6 +15,7 @@ if (!url || !serviceKey) {
 }
 
 const contract = {
+  whatsapp_followup_consents: ["company_id","lead_id","category","status","consented_at","source","evidence","recorded_by","updated_at"],
   profiles: ["id", "email", "full_name", "role", "active"],
   leads: ["id", "client_name", "phone", "last_client_message", "updated_at", "intake_profile", "conversation_intent", "lead_eligible", "conversation_route", "intent_confidence", "intent_reason_codes", "intent_classifier_version", "intent_manual_override", "intent_classified_at", "non_sales_acknowledged_at", "latest_unanswered_question", "conversation_safety_state", "first_operator_response_at", "bot_paused", "bot_paused_at", "bot_paused_by", "bot_pause_reason", "needs_marcus"],
   lead_messages: ["id", "lead_id", "direction", "channel", "body", "safe_to_send", "provider_message_id", "provider_timestamp", "whatsapp_status", "metadata", "created_at"],
@@ -97,6 +98,9 @@ async function checkRpcAvailable(name) {
 try {
   for (const [table, columns] of Object.entries(contract)) await checkTable(table, columns);
   for (const table of requiredTables) await checkTable(table, [table === "settings" ? "key" : "id"]);
+  // Validate the service-only company scope and JSON selectors used by the permission flow.
+  await checkTable("leads", ["company_id","companies!inner(slug)","whatsapp_followup_consents(lead_id,company_id,category,status,source,consented_at,updated_at)"]);
+  await checkTable("lead_messages", ["direction","ask:metadata->>followupConsentPrompt"]);
   await checkRpc("whatsapp_conversation_concurrency_schema_ready");
   await checkRpc("world_class_operations_schema_ready");
   await checkRpc("client_file_resumable_backup_schema_ready");

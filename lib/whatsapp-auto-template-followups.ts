@@ -1,3 +1,4 @@
+import { isWithdrawal } from "@/lib/whatsapp-followup-consent";
 import "server-only";
 
 import { mapLeadMessageRow, mapLeadRow } from "@/lib/data/mappers";
@@ -57,7 +58,7 @@ async function hasStopAfterConsent(admin: AdminClient, leadId: string, consented
     .eq("direction", "inbound").gte("created_at", consentedAt)
     .order("created_at", { ascending: false }).limit(250);
   if (error || !data || data.length >= 250) throw new Error("customer_opt_out_check_incomplete");
-  return data.some((m) => STOP_PATTERN.test(String(m.body ?? "")));
+  return data.some((m) => STOP_PATTERN.test(String(m.body ?? "")) || isWithdrawal(String(m.body ?? "")));
 }
 
 const FOLLOWUP_LEAD_COLUMNS = "id,company_id,phone,conversation_route,conversation_intent,desk_section,desk_section_manual_override,intent_manual_override,project_id,won_date,confirmed_value,quotation_status,lead_eligible,is_spam,is_test,deleted_at,archived_at,bot_paused,needs_marcus,boss_approval_needed,status,sales_stage";

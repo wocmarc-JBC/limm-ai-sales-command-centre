@@ -139,8 +139,14 @@ export function ApprovedTemplateFollowupPanel({ leadId }: { leadId: string }) {
           <section className="space-y-3 rounded-2xl border border-command-line bg-command-card p-5">
             <h2 className="text-lg font-semibold">2. Documented WhatsApp marketing permission</h2>
             <p className="text-sm text-command-muted">
-              Status: {status?.consent?.status || "Not recorded"}. Do not infer marketing consent just because a customer previously enquired.
-              Obtain and record genuine opt-in evidence. Respect all STOP requests.
+              {status?.consent?.status === "OPTED_IN" ? "Permission recorded" :
+                status?.consent?.status === "OPTED_OUT" ? "Opted out. Do not follow up" : "No permission recorded"}.
+              {status?.consent?.source === "whatsapp_enquiry_reply" && (
+                <> Saved automatically from WhatsApp{status.consent.consentedAt ?
+                  " on " + new Date(status.consent.consentedAt).toLocaleString("en-SG", { timeZone:"Asia/Singapore" }) + " SGT" : ""}.</>
+              )}
+              {" "}CC asks once when a renovation enquiry is ready for review. This permission covers the enquiry and quote only.
+              Only enter a manual change with fresh, explicit evidence. Always respect STOP.
             </p>
             <p className="text-sm text-command-muted">
               Automatic approved-template follow-ups: {status?.autoFollowupsEnabled ? "enabled" : "disabled"}.
