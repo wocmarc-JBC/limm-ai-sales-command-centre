@@ -139,11 +139,25 @@ export function contextFor(i: Input) {
     attachments: observed,
     plan: considered.some((f) => f.kind === "floor_plan"),
     sitePhoto: considered.some((f) => f.kind === "site_photo"),
-    currentVisual: current?.kind || "none",
-    uploadsInHistory: media.length,
+    ...(current ? { currentVisual: current.kind } : {}),
   };
-  const tail = prior.slice(-20);
-  const earlier = prior
+  // Repeated placeholders carry no distinct visual facts. Keep the original caption
+  // and the human question that led to the burst within the context budget.
+  const transcript = prior.filter(
+    (m, n) =>
+      !(
+        n > 0 &&
+        m.direction === "inbound" &&
+        prior[n - 1].direction === "inbound" &&
+        m.body === prior[n - 1].body &&
+        !m.metadata?.caption &&
+        /^\[(?:unsupported )?whatsapp (?:image|document|unsupported) received\]$/i.test(
+          m.body.trim(),
+        )
+      ),
+  );
+  const tail = transcript.slice(-20);
+  const earlier = transcript
     .slice(0, -20)
     .filter((m) => m.direction === "inbound" && m.body.length > 28)
     .slice(-5);
@@ -163,8 +177,12 @@ export function contextFor(i: Input) {
       .concat(latest);
     for (const msg of evidence) {
       if (/\b(?:what if|suppose|for example|instead of)\b/i.test(msg)) continue;
-      const types = msg.match(
-        /\b(?:landed|hdb|condo|terrace|bungalow|bto|semi[- ]?d)\b/gi,
+      const location = msg.replace(
+        /\b(?:hdb|condo|landed|terrace|bungalow|bto)\s+(?:union|magazine|publication|directory|newsletter|association|advert(?:isement|ising)?|outreach|media|board|agency|authority|website|programme|campaign|promotion)\b/gi,
+        "",
+      );
+      const types = location.match(
+        /\b(?:landed|hdb|condo|terrace|bungalow|bto|(?:walk[ -]?up )?apartment|semi[- ]?d)\b/gi,
       );
       if (types?.length === 1) facts.property = types[0];
     }
@@ -182,6 +200,14 @@ export function issuesFor(p: Plan, i: Input, c: Context) {
     .concat(latest)
     .join(" ");
   if (humanRequest(latest) && p.move !== "transfer") issues.push("human");
+  if (
+    p.move === "clarify" &&
+    !i.intentGateDecision?.leadEligible &&
+    /\b(?:your (?:renovation|project|budget|flat|condo|property)|how many rooms|property type|site visit|send.*(?:plan|photo)|book a slot)\b/i.test(
+      text,
+    )
+  )
+    issues.push("do_not_assume_buyer");
   if (p.move === "quiet" || p.move === "hold") {
     if (text || p.permission) issues.push("silent");
     if (p.move === "quiet" && p.role === "buyer" && /[?？]/.test(latest))

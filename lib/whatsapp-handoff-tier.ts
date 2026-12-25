@@ -135,7 +135,7 @@ export function classifyWhatsAppHandoffTier(input: {
   decision: WhatsAppReplyDecision;
 }): WhatsAppHandoffTierDecision {
   if (input.decision.blackBoxTrace.urgentTransfer===true) {
-    const reason=input.decision.intent==="quotation_request"?"Quotation request":
+    const reason=input.decision.blackBoxTrace.progressRequest===true?"Progress update requested":input.decision.blackBoxTrace.contactChannelCheck===true?"Confirm contact channel":input.decision.intent==="quotation_request"?"Quotation request":
       input.decision.intent==="appointment_request"?"Appointment request":
       input.decision.intent==="call_request"?"Explicit human request":"Human review required";
     return {tier:"pause_and_escalate",notifyMarcus:true,pauseRequired:true,botContinues:false,reasons:[reason],version:WHATSAPP_HANDOFF_TIER_VERSION};

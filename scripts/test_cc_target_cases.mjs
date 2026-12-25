@@ -96,3 +96,95 @@ for (const [intro, expected] of [
     assert(!(await planEnquiry(i, offline)).decision.shouldReply);
 }
 console.log("PASS sender direction survives 18 successive images");
+
+const job = request([
+  synthetic("I want to work in this country"),
+  synthetic("What property is this?", 1, "outbound"),
+  synthetic("I want to do aircon work", 2),
+]);
+assert.equal(
+  job.intentGateDecision.conversationIntent,
+  "recruitment_job_enquiry",
+);
+assert.match((await planEnquiry(job, offline)).decision.replyText, /vacanc/);
+const buyer = request([
+  synthetic("I am looking for work"),
+  synthetic("Can you install aircon for my home?", 1),
+]);
+assert.notEqual(
+  buyer.intentGateDecision.conversationIntent,
+  "recruitment_job_enquiry",
+);
+const direct = request([
+  synthetic("Can you provide your email?"),
+  synthetic("I want to send my query", 1),
+]);
+const answered = await planEnquiry(direct, offline);
+assert(
+  !!answered.decision.blackBoxTrace.urgentTransfer &&
+    answered.decision.shouldReply &&
+    /email/i.test(answered.decision.replyText) &&
+    !/@/.test(answered.decision.replyText),
+);
+const { contextFor } = await import("./cc_replay_runtime.mjs");
+assert(
+  !contextFor(
+    request([
+      synthetic("I represent the HDB association"),
+      synthetic("We offer advertising in a condo magazine", 1),
+    ]),
+  ).facts.property,
+);
+assert.equal(
+  contextFor(
+    request([
+      synthetic("I saw your advert in a magazine, my property is a condo"),
+    ]),
+  ).facts.property,
+  "condo",
+);
+console.log(
+  "PASS fragmented job application, split contact request and organisation references",
+);
+
+const quote = synthetic("I need a quote for renovating my landed house");
+const schedule = synthetic(
+  "When is a good time for our team to review your site?",
+  1,
+  "outbound",
+);
+const address = synthetic("55 Example Road", 2);
+const reaction = {
+  ...synthetic("[WhatsApp reaction received]", 3),
+  metadata: { messageType: "reaction" },
+};
+const outstanding = (
+  await planEnquiry(request([quote, schedule, address, reaction]), offline)
+).decision;
+assert(!outstanding.shouldReply && outstanding.blackBoxTrace.urgentTransfer);
+const nothing = (
+  await planEnquiry(request([quote, schedule, reaction]), offline)
+).decision;
+assert(!nothing.shouldReply && !nothing.blackBoxTrace.urgentTransfer);
+console.log(
+  "PASS a reaction preserves an open site detail without reopening a completed exchange",
+);
+
+for (const query of ["Hi any update on the above?", "有进展吗？"]) {
+  const r = await planEnquiry(
+    request([quote, schedule, synthetic(query, 2)]),
+    offline,
+  );
+  assert.equal(r.decision.blackBoxTrace.urgentTransfer, true);
+  assert.equal(r.decision.blackBoxTrace.customerRequestedPerson, false);
+  assert(
+    r.decision.shouldReply && !r.decision.blackBoxTrace.followupConsentPrompt,
+  );
+}
+assert(
+  request([synthetic("Walk-up apartment"), synthetic("55 Example Road", 1)])
+    .intentGateDecision.leadEligible,
+);
+console.log(
+  "PASS address after walk-up apartment and follow-up questions in both languages",
+);

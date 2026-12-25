@@ -154,7 +154,12 @@ function decision(
       revisionCount: Math.max(0, tries - 1),
       aiHoldReason: reason || null,
       urgentTransfer: handoff,
-      customerRequestedPerson: plan.move === "transfer",
+      customerRequestedPerson:
+        plan.move === "transfer" &&
+        reason !== "confirm_contact_channel" &&
+        reason !== "progress_request",
+      progressRequest: reason === "progress_request",
+      contactChannelCheck: reason === "confirm_contact_channel",
       aiRole: plan.role,
       aiMove: plan.move,
       fileStatus: contextFor(i).facts.attachments,
@@ -237,6 +242,74 @@ export async function planEnquiry(
       ),
     );
   }
+  // A status request on an existing exchange needs an owner, not more intake.
+  if (
+    c.history.some((t) => t[0] === "customer") &&
+    /\b(?:any (?:news|updates?|progress)|have (?:an? |any )?updates?|what(?:'s| is) the status|still waiting (?:on|for) (?:your|the) (?:quote|reply|update))\b|有(?:进展|更新|消息|進展|進度)吗|有消息了[嗎吗]/i.test(
+      c.latest,
+    )
+  ) {
+    return result(
+      decision(
+        i,
+        {
+          role: g.leadEligible ? "buyer" : "uncertain",
+          move: "transfer",
+          permission: false,
+          text: /[\u4e00-\u9fff]/.test(c.latest)
+            ? "让您久等了。我会请同事查看之前的记录，在这里回复您。"
+            : "Sorry to keep you waiting. I’ll ask Marcus to check the latest on this and get back to you here.",
+        },
+        null,
+        0,
+        "progress_request",
+      ),
+    );
+  }
+  // Treat a run of short messages as one request. Never invent a public contact address.
+  if (
+    customerTurn.some((t) =>
+      /\b(?:(?:send|share|give|provide|need|have|what(?:'s| is)?|may i get)\s+(?:(?:me|us|the|your|a|an|company|business|office|sales|contact|please)\s+){0,4}e[- ]?mail(?: address)?|your e[- ]?mail address)\b|邮箱|电邮/i.test(
+        t,
+      ),
+    ) &&
+    !customerTurn.some((t) =>
+      /\b(?:no need|do not|don't|do not want|already sent|not necessary)\b/i.test(
+        t,
+      ),
+    )
+  ) {
+    const zh = /[\u4e00-\u9fff]/.test(c.latest);
+    return result(
+      decision(
+        i,
+        {
+          role: g.leadEligible ? "buyer" : "uncertain",
+          move: "transfer",
+          permission: false,
+          text: zh
+            ? "我会请同事确认合适的电邮地址。您也可以直接在这里发问题。"
+            : "I’ll ask Marcus to confirm the right email address for you. You can also send your question here.",
+        },
+        null,
+        0,
+        "confirm_contact_channel",
+      ),
+    );
+  }
+  // A reaction alone has no reply. When a real question, address or proposed time
+  // immediately precedes it in the same unanswered burst, preserve that task for staff.
+  if (
+    ["sticker", "reaction"].includes(i.inboundMessageType) &&
+    customerTurn
+      .slice(0, -1)
+      .some((t) =>
+        /\[location\]|\?|？|\b(?:can you|please (?:check|help|confirm)|site visit|appointment|quote|quotation|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d{1,2}[.:]?\d{0,2}\s?[ap]m)\b/i.test(
+          t,
+        ),
+      )
+  )
+    return hold("open_request_before_reaction");
   if (
     ["sticker", "reaction"].includes(i.inboundMessageType) ||
     /^(?:\[)?(?:unsupported )?whatsapp (?:sticker|reaction) received/i.test(
@@ -282,7 +355,9 @@ export async function planEnquiry(
   if (unreadable && !g.leadEligible) return hold("unreadable_review");
   if (i.rateLimitExceeded || !i.openAiEnabled) return hold("staff_review");
   if (g.leadEligible && ["image", "document"].includes(i.inboundMessageType)) {
-    if (["none", "unknown", "catalogue"].includes(c.facts.currentVisual))
+    if (
+      ["none", "unknown", "catalogue"].includes(c.facts.currentVisual || "none")
+    )
       return hold("file_requires_review");
   }
   const deadline = now + 31000;
@@ -372,7 +447,9 @@ export async function planEnquiry(
         continue;
       }
       const gate =
-        p.role === "buyer" && !g.leadEligible && p.move !== "quiet"
+        p.role === "buyer" &&
+        !g.leadEligible &&
+        !["quiet", "clarify"].includes(p.move)
           ? contextualGate(g)
           : g;
       if (p.role === "provider" || p.role === "other")

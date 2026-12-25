@@ -878,7 +878,7 @@ export async function handleWhatsAppInboundMessage(
       lead=updated;intentGate=planned.gate;
     }
     if(decision.blackBoxTrace.urgentTransfer===true){
-      await flagEnquiryForStaff(lead,decision.intent==="appointment_request"?"Check requested visit":decision.intent==="quotation_request"?"Review quotation request":"Human reply required",latestPlanningInbound.createdAt,!decision.shouldReply);
+      await flagEnquiryForStaff(lead,decision.blackBoxTrace.progressRequest===true?"Respond to progress request":decision.blackBoxTrace.contactChannelCheck===true?"Confirm requested email address":decision.blackBoxTrace.aiHoldReason==="open_request_before_reaction"?"Check the request before the reaction":decision.intent==="appointment_request"?"Check requested visit":decision.intent==="quotation_request"?"Review quotation request":"Human reply required",latestPlanningInbound.createdAt,!decision.shouldReply);
     }
   }else{
     decision = orchestrateWhatsAppConversationReply(planningInput);

@@ -269,7 +269,7 @@ function isGreetingOrBusinessPing(text: string) {
 }
 
 function isShortLeadFact(text: string) {
-  return /^(?:hdb|bto|condo|landed|terrace|semi d|bungalow|commercial|office|[1-5]\s*(?:(?:room|rm)(?:\s+flat)?|flat)?|full work|full works|full reno|full renovation|kitchen|bathroom|toilet|carpentry|a\s*&?\s*a|aa|\u5168\u5c4b\u88c5\u4fee|[1-5]\s*\u623f)$/.test(text);
+  return /^(?:hdb|bto|condo|landed|terrace|semi d|bungalow|commercial|office|(?:walk[ -]?up )?apartment|[1-5]\s*(?:(?:room|rm)(?:\s+flat)?|flat)?|full work|full works|full reno|full renovation|kitchen|bathroom|toilet|carpentry|a\s*&?\s*a|aa|\u5168\u5c4b\u88c5\u4fee|[1-5]\s*\u623f)$/.test(text);
 }
 
 function hasActiveSalesConversationContext(lead?: Lead | null) {
@@ -382,6 +382,8 @@ function classifyDeterministically(input: {
     return result("recruitment_job_enquiry",0.98,"recruitment_or_job_language","job_subcon");
   if (isExistingClient(lead) && (hasExistingProjectSignal(text) || !hasExplicitNewProjectSignal(text)))
     return result("existing_client_project_message",0.98,"existing_project_record","client");
+  if (role.jobContext && !role.buyer && /\b(?:i|im|my)\b.{0,60}\b(?:work|job|experience|vacancy|employ|join|resume|application)\b/.test(role.current))
+    return result("recruitment_job_enquiry",0.98,"applicant_followup","job_subcon");
   if (role.offer && role.buyer) return clarify("mixed_buyer_and_seller_signals");
   if (role.offer && role.offer === role.previousOffer) return known(role.offer);
   if (role.offer) return result("vendor_supplier_solicitation",0.99,
