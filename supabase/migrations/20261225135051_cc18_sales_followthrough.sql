@@ -93,7 +93,7 @@ select lead_id,count(*) filter(where direction='inbound') as inbound_count,count
  (array_agg(body order by at desc,id) filter(where submitted))[1] as answer,
  (array_agg(id order by at desc,id) filter(where meaningful or submitted or broken))[1] as last_id,
  max(at) filter(where meaningful and cc18.chase(body)) as chased,
- bool_or(meaningful and body ~* '(business growth audit|our marketing (services|agency)|our audit shows|i.{0,10}founder of .{0,60}(exploring your website|came across)|we (offer|provide) (seo|digital marketing|lead generation)|exploring your website.{0,240}.{0,240}xiaohongshu)') as pitch,
+ bool_or(meaningful and body ~* '((arrange.{0,20}safety training|help you.{0,24}bizsafe certificate|do bizsafe certificate kindly|business growth audit)|our marketing (services|agency)|our audit shows|i.{0,10}founder of .{0,60}(exploring your website|came across)|we (offer|provide) (seo|digital marketing|lead generation)|exploring your website.*xiaohongshu)') as pitch,
  (array_agg(pledge order by at desc,id) filter(where pledge is not null))[1] as pledged,
  (array_agg(body order by at desc,id) filter(where pledge is not null))[1] as pledged_text,
  max(at) filter(where pledge is not null) as pledged_at,max(at) filter(where pledge='quote') as promised_quote,
@@ -237,7 +237,13 @@ create function public.cc18_stage_briefs(items jsonb) returns integer language s
 revoke all on function cc18.stage_briefs(jsonb),cc18.save_briefs(jsonb),public.cc18_stage_briefs(jsonb) from public,anon,authenticated,service_role;
 grant execute on function cc18.stage_briefs(jsonb),public.cc18_stage_briefs(jsonb) to service_role;
 create view cc18.plans as
-select d.*,b.detail,
+select d.*,case
+ when d.pitch then 'Possible supplier or marketing offer. Verify the sender in the original thread and keep this out of renovation follow-up. '||coalesce(b.detail,'')
+ when d.issuer then (case when d.visited is not null then 'Site visit already verified. ' else '' end)||'A partner sent costing by email. Confirm the issuing company and record any client decision before counting a LIMM quote. Do not duplicate the visit or the quotation.'
+ when d.booked is not null and (d.visited is null or d.visited<d.booked) then 'Calendar booking only. Verify attendance and the outcome with staff before arranging another visit. '||coalesce(b.detail,'')
+ when d.broken then 'Check for a later successful reply or offline resolution. The failed message did not reach the client. '||coalesce(b.detail,'')
+ when d.chasing then 'Client is chasing an update. Check progress with the owner now. '||coalesce(b.detail,'')
+ else b.detail end as detail,
  coalesce(d.reason,case when b.attention and d.visible and d.sales_stage not in ('Lost','Archived','Won') and d.lost_date is null
  then case when d.restricted then 'verify_route' else 'quality_review' end end) as job,
  coalesce(d.target,case when b.attention then cc18.by_when(d.activity,'',4) end) as check_at
@@ -392,8 +398,14 @@ grant execute on function cc18.health(),public.cc18_health(),cc18.stage_briefs(j
 -- Service-only evaluation reads. No message bodies or contact details are returned by this RPC.
 create function cc18.review_cases() returns jsonb language sql stable security definer set jit=off set search_path='' set timezone='UTC' as $$
  select jsonb_agg(to_jsonb(a) order by id) from (
- select id,fingerprint,detail,source,status,sales_stage,bot_paused,needs_marcus,eligible,restricted,job as reason,check_at as target,commitment,promised_by,booked,visited,quoted,partner_quote,broken,
- (nullif(crm_owner,'') is not null and check_at is not null) as assigned,activity from cc18.plans where visible
+ select id,fingerprint,detail,(select b.detail from cc18.briefs b where b.lead_id=plans.id and b.fingerprint=plans.fingerprint) as staff_note,source,status,sales_stage,bot_paused,needs_marcus,eligible,restricted,job as reason,check_at as target,commitment,promised_by,booked,visited,quoted,partner_quote,broken,
+ (nullif(crm_owner,'') is not null and check_at is not null) as assigned,activity,
+ case when job is null then 'monitor' when restricted then 'sender verification only'
+ when activity<now()-interval '30 days' and coalesce(booked,activity)<now()-interval '30 days' and not issuer and qa is null then 'older than 30 days, staff to check actual outcome before any follow-up'
+ when check_at<=now() then 'overdue, escalated in the priority queue for immediate staff review' else 'upcoming staff task' end as desk,
+ case when job is not null then 'Internal check only. Preserve bot pause. No customer contact, rerouting, booking or price approval.' end as action_limits,
+ case when job is not null then 'Named owner, internal review deadline based on historical event time, not a confirmed client appointment' end as deadline_type
+ from cc18.plans where visible
  ) a
 $$;
 create function public.cc18_review_cases() returns jsonb language sql stable security invoker set search_path='' as $$select cc18.review_cases()$$;
