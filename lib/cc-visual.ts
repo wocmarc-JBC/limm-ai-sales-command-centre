@@ -252,7 +252,7 @@ export function needsEvidence(i: Input) {
       i.inboundMessageText.replace(/\b(?:quote|quotation)\b/gi, ""),
     ) &&
     (["image", "document"].includes(i.inboundMessageType) ||
-      /\b(?:files?|plans?|documents?|pdf|attachment|drawings?|layouts?|photos?|pictures?|images?|receive[ds]?|uploaded|sent it|came through)\b|图|文件|收到|照片/i.test(
+      /\b(?:files?|plans?|documents?|pdf|attachment|drawings?|layouts?|photos?|pictures?|images?|take a look|see above|attached|as shown|receive[ds]?|uploaded|sent it|came through)\b|图|文件|收到|照片/i.test(
         i.inboundMessageText,
       ))
   );

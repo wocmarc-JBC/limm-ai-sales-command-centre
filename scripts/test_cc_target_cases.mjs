@@ -205,3 +205,38 @@ assert(held.blackBoxTrace.urgentTransfer && !held.shouldReply);
 console.log(
   "PASS unclear work descriptions cannot send a potential client upload to the subcontractor desk",
 );
+
+const proposed = synthetic(
+  "Would Saturday at 2pm be a good time?",
+  1,
+  "outbound",
+);
+const response = synthetic("This Saturday 2pm is fine. Thanks", 3);
+const pending = (
+  await planEnquiry(request([quote, proposed, address, response]), offline)
+).decision;
+assert(
+  pending.shouldReply &&
+    pending.blackBoxTrace.urgentTransfer &&
+    !pending.blackBoxTrace.followupConsentPrompt,
+);
+assert.equal(pending.appointmentStatus, "requested_pending_review");
+assert.match(pending.replyText, /Saturday.*2pm.*Marcus.*confirm/i);
+assert.doesNotMatch(pending.replyText, /confirmed|see you|booked in|[?]/i);
+const different = await planEnquiry(
+  request([
+    quote,
+    proposed,
+    address,
+    synthetic("Saturday at 3pm is better", 3),
+  ]),
+  offline,
+);
+assert(!/2pm/.test(different.decision.replyText));
+assert(
+  !request([synthetic("Chris from the HDB association")]).intentGateDecision
+    .leadEligible,
+);
+console.log(
+  "PASS preference recorded without confirming or changing a proposed booking",
+);

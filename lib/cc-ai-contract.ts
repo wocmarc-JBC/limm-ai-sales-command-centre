@@ -199,6 +199,16 @@ export function issuesFor(p: Plan, i: Input, c: Context) {
     .map((t) => t[1])
     .concat(latest)
     .join(" ");
+  if (
+    p.move === "meeting" &&
+    (/\b(?:locked in|confirmed|all set|scheduled|booked|see you|we.ll (?:be|arrive|visit|come)|works for us)\b|已经安排|已确认/i.test(
+      text,
+    ) ||
+      !/(?:ask|check|let|pending|subject to|need|team|marcus|once).{0,65}(?:confirm|availab|check|schedule|review)|待确认|再确认|核实|确认时间|请.{0,12}确认/i.test(
+        text,
+      ))
+  )
+    issues.push("state_preference_and_require_team_confirmation");
   if (humanRequest(latest) && p.move !== "transfer") issues.push("human");
   if (
     p.move === "clarify" &&

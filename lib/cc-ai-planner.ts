@@ -242,6 +242,63 @@ export async function planEnquiry(
       ),
     );
   }
+  // Agreeing to an offered time is a client preference. Require team confirmation.
+  // Copy only constrained customer-supplied day and time tokens, never a full date or address.
+  const day = c.latest.match(
+    /\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i,
+  )?.[0];
+  const time = c.latest.match(
+    /\b(?:1[0-2]|0?[1-9])(?:[:.][0-5]\d)?\s?(?:am|pm)\b/i,
+  )?.[0];
+  const offer =
+    c.history
+      .slice()
+      .reverse()
+      .find((row) => row[0] !== "customer")?.[1] || "";
+  if (
+    day &&
+    time &&
+    c.latest.length < 100 &&
+    /\b(?:fine|works for (?:me|us)|is good|okay|ok|suits me|sounds good)\b/i.test(
+      c.latest,
+    ) &&
+    !/\b(?:except|but|not|cannot|can't|no|change|cancel|unless|prefer|instead|or)\b|[?？]/i.test(
+      c.latest,
+    ) &&
+    /\b(?:good time|visit|available|schedule|meet|come (?:by|down)|suit|works? for you|free|how about|what about)\b/i.test(
+      offer,
+    ) &&
+    offer.toLowerCase().includes(day.toLowerCase()) &&
+    offer.match(/\b(?:1[0-2]|0?[1-9])(?:[:.][0-5]\d)?\s?(?:am|pm)\b/gi)?.some(t=>t.toLowerCase().replace(/\s+/g,"")===time.toLowerCase().replace(/\s+/g,"")) &&
+    (g.leadEligible ||
+      c.history.some(
+        (row) =>
+          row[0] === "customer" &&
+          /\b(?:my house|my home|my (?:hdb|condo)|surveyor|my property|site visit|a&a)\b/i.test(
+            row[1],
+          ),
+      ))
+  ) {
+    return result(
+      decision(
+        i,
+        {
+          role: "buyer",
+          move: "meeting",
+          permission: false,
+          text:
+            "Thanks, I’ve noted that " +
+            day +
+            " at " +
+            time +
+            " works for you. I’ll ask Marcus to confirm the timing with you.",
+        },
+        null,
+        0,
+        "preference_needs_confirmation",
+      ),
+    );
+  }
   // A status request on an existing exchange needs an owner, not more intake.
   if (
     c.history.some((t) => t[0] === "customer") &&

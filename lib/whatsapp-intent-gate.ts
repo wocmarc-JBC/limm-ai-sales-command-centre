@@ -412,6 +412,8 @@ function classifyDeterministically(input: {
     return clarify("insufficient_sender_role");
   if (/^(?:confirmed )?(?:meta |facebook |instagram )?ad (?:context|referral)\b/.test(role.current))
     return clarify("ad_does_not_confirm_sender_role");
+  if (/\b(?:hdb|condo|landed) (?:union|association|magazine|publication|newsletter|directory|advertising|board|agency|authority)\b/.test(text) &&
+      !/\b(?:renovate|quote|install|replace|repair|my home|my unit|site visit)\b/.test(text))return clarify("insufficient_sender_role");
   if (hasStrongRenovationSignal(text, content.currentMessageType) || isShortLeadFact(text) ||
       /\b(?:quote for|quotation for|price for|how much|site visit|appointment|meet|portfolio|past works?|when can you|can you finish|can do|can hack)\b/.test(text))
     return result("genuine_new_renovation_lead",0.91,"renovation_project_signal","client");
