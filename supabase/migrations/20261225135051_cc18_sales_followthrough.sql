@@ -104,7 +104,7 @@ from t group by lead_id;
 
 -- Aggregate each evidence source before joining. A payment belongs to one project.
 create view cc18.facts as
-with evidence as (
+with msg as materialized (select * from cc18.history), evidence as (
  select lead_id,max(happened) filter(where kind='client_email') as mail_in,max(happened) filter(where kind='email_sent') as mail_out,
  max(happened) filter(where kind='quote_sent') as mail_quote,max(happened) filter(where kind='quote_partner') as partner_quote,
  max(happened) filter(where kind='visit_done') as visited,max(happened) filter(where kind='scheduled') as scheduled,
@@ -145,7 +145,7 @@ select b.id,b.company_id,b.client_name,b.source,b.visible,b.eligible,b.bot_pause
  q.accepted,coalesce(b.sales_stage='Won' and b.won_date<=now() and b.lost_date is null,false) as won,
  coalesce(l.contracted,b.confirmed_value,0) as contract_value,coalesce(l.paid,0) as paid,
  f.n as files,f.file_at,z.n as assessments,z.score,z.scored_at
-from cc18.base b left join cc18.history h on h.lead_id=b.id left join evidence e on e.lead_id=b.id
+from cc18.base b left join msg h on h.lead_id=b.id left join evidence e on e.lead_id=b.id
 left join quotes q on (q.lead_id,q.company_id)=(b.id,b.company_id)
 left join visits v on (v.lead_id,v.company_id)=(b.id,b.company_id)
 left join ledger l on (l.lead_id,l.company_id)=(b.id::text,b.company_id)
@@ -210,16 +210,49 @@ select d.*,case when reason is null then null else
  when promised_by is null then cc18.by_when(activity,'',4) end) end as target,
  md5(concat_ws('|',id,last_id,extract(epoch from incoming),extract(epoch from outgoing),extract(epoch from failed),extract(epoch from mail_in),extract(epoch from mail_out),extract(epoch from signal_at),extract(epoch from quoted),extract(epoch from accepted),extract(epoch from booked),extract(epoch from visited),extract(epoch from file_at),reason,status,sales_stage,crm_due,crm_owner,needs_marcus,qa)) as fingerprint
 from d;
+-- An AI note is scoped to a specific evidence revision. It never closes work or authorizes a send.
+create table cc18.briefs(
+ lead_id uuid primary key references public.leads(id) on delete cascade,
+ fingerprint text not null,detail text not null check(length(detail) between 15 and 360 and detail !~ '[[:cntrl:]<>@]|https?://|[0-9]{6,}'),
+ attention boolean not null,updated timestamptz not null default now());
+alter table cc18.briefs enable row level security;
+create policy cc18_internal_only on cc18.briefs as restrictive for all to anon,authenticated using(false) with check(false);
+revoke all on cc18.briefs from public,anon,authenticated,service_role;
+create function cc18.save_briefs(items jsonb) returns integer language sql set jit=off set search_path='' as $$
+ with incoming as (
+ select x.id,x.fingerprint,x.detail,x.attention from jsonb_to_recordset(items) x(id uuid,fingerprint text,detail text,attention boolean)
+ where jsonb_array_length(items) between 1 and 100
+ ), done as (
+ insert into cc18.briefs as b(lead_id,fingerprint,detail,attention)
+ select i.id,i.fingerprint,i.detail,i.attention from incoming i join cc18.decisions d using(id,fingerprint)
+ where d.visible and d.sales_stage not in ('Lost','Archived') and d.lost_date is null
+ on conflict(lead_id) do update set detail=excluded.detail,attention=excluded.attention,fingerprint=excluded.fingerprint,updated=now()
+ returning lead_id)
+ select count(*)::integer from done
+$$;
+create function cc18.stage_briefs(items jsonb) returns integer language sql security definer set jit=off set search_path='' as $$
+ select case when exists(select from cc18.runtime where not enabled and activated_at is null) then cc18.save_briefs(items) else 0 end
+$$;
+create function public.cc18_stage_briefs(items jsonb) returns integer language sql security invoker set search_path='' as $$select cc18.stage_briefs(items)$$;
+revoke all on function cc18.stage_briefs(jsonb),cc18.save_briefs(jsonb),public.cc18_stage_briefs(jsonb) from public,anon,authenticated,service_role;
+grant execute on function cc18.stage_briefs(jsonb),public.cc18_stage_briefs(jsonb) to service_role;
+create view cc18.plans as
+select d.*,b.detail,
+ coalesce(d.reason,case when b.attention and d.visible and d.sales_stage not in ('Lost','Archived','Won') and d.lost_date is null
+ then case when d.restricted then 'verify_route' else 'quality_review' end end) as job,
+ coalesce(d.target,case when b.attention then cc18.by_when(d.activity,'',4) end) as check_at
+from cc18.decisions d left join cc18.briefs b on (b.lead_id,b.fingerprint)=(d.id,d.fingerprint);
+revoke all on cc18.plans from public,anon,authenticated,service_role;
 create view cc18.queue as
 with j as (
  select d.*,coalesce(w.owner_name,d.crm_owner) as owner_name,coalesce(w.revision,0) as revision,
  case when w.fingerprint=d.fingerprint then w.result end as result,
- coalesce(case when w.fingerprint=d.fingerprint then w.deadline end,d.target) as due_at
- from cc18.decisions d left join cc18.work w on w.lead_id=d.id where d.reason is not null
+ coalesce(case when w.fingerprint=d.fingerprint then w.deadline end,d.check_at) as due_at
+ from cc18.plans d left join cc18.work w on w.lead_id=d.id where d.job is not null
 )
-select j.*,case when result is not null then 'closed' when restricted then 'review'
+select j.id,j.company_id,j.client_name,j.source,j.visible,j.eligible,j.bot_paused,j.needs_marcus,j.status,j.sales_stage,j.quotation_status,j.created_at,j.crm_owner,j.crm_due,j.won_date,j.lost_date,j.inbound_count,j.outbound_count,j.delivered_count,j.incoming,j.outgoing,j.received,j.failed,j.question,j.answer,j.format,j.last_id,j.chased,j.pitch,j.pledged,j.pledged_text,j.pledged_at,j.promised_quote,j.quote_text,j.quote_claim,j.contact_proof,j.mail_in,j.mail_out,j.partner_quote,j.review,j.reviewed,j.signal_at,j.booked,j.visited,j.quoted,j.accepted,j.won,j.contract_value,j.paid,j.files,j.file_at,j.assessments,j.score,j.scored_at,j.last_in,j.last_out,j.activity,j.commitment,j.restricted,j.qa,j.waiting,j.chasing,j.broken,j.issuer,j.promised_by,j.low_score,j.job as reason,j.target,j.fingerprint,j.owner_name,j.revision,j.result,j.due_at,case when result is not null then 'closed' when restricted then 'review'
  when activity<now()-interval '30 days' and coalesce(booked,activity)<now()-interval '30 days' and not issuer and revision=0 and qa is null then 'history'
- when due_at<=now() then 'overdue' when due_at<=now()+interval '2 hours' then 'soon' else 'planned' end as tier
+ when due_at<=now() then 'overdue' when due_at<=now()+interval '2 hours' then 'soon' else 'planned' end as tier,j.detail
 from j;
 
 -- No raw correspondence in the evidence table. One exact active email or address required.
@@ -298,14 +331,14 @@ begin
  count(*) filter(where issuer) as partners,count(*) filter(where low_score or qa is not null) as flags,
  coalesce(sum(assessments),0) as assessments from cc18.decisions where company_id=cid and visible and not restricted
  ), rows as (
- select id,client_name as name,source,owner_name as owner,reason,revision,fingerprint,due_at as due,promised_by,commitment,
+ select id,client_name as name,source,owner_name as owner,detail,reason,revision,fingerprint,due_at as due,promised_by,commitment,
  tier,activity,result,bot_paused as paused,restricted,issuer,waiting,broken,chasing,incoming,outgoing,received,
  files,quoted,visited,booked,partner_quote,mail_in,mail_out,score,qa,low_score,needs_marcus,pledged_at,promised_quote,
  crm_due,scored_at as quality_at from cc18.queue where company_id=cid
  )
  select jsonb_build_object('stats',(select to_jsonb(stats) from stats),'items',coalesce((select jsonb_agg(to_jsonb(rows) order by
  case tier when 'overdue' then 0 when 'soon' then 1 when 'planned' then 2 when 'review' then 3 when 'history' then 4 else 5 end,
- chasing desc,activity desc,due) from rows),'[]'::jsonb),'lastScan',now(),'lastSync',last_sync,'now',now()) from cc18.runtime);
+ chasing desc,activity desc,due) from rows),'[]'::jsonb),'monitoring',coalesce((select jsonb_agg(jsonb_build_object('id',id,'name',client_name,'source',source,'owner',crm_owner,'detail',detail,'activity',activity,'paused',bot_paused,'restricted',restricted) order by activity desc) from cc18.plans where company_id=cid and visible and job is null and sales_stage not in ('Won','Lost','Archived')),'[]'::jsonb),'lastScan',now(),'lastSync',last_sync,'now',now()) from cc18.runtime);
 end $$;
 
 create function cc18.change(p_id uuid,p_fingerprint text,p_revision bigint,p_command text,p_value text) returns jsonb
@@ -355,12 +388,12 @@ revoke all on all tables in schema cc18 from public,anon,authenticated,service_r
 revoke all on function public.cc18_board(),public.cc18_change(uuid,text,bigint,text,text),public.cc18_health() from public,anon,authenticated,service_role;
 grant usage on schema cc18 to authenticated,service_role;
 grant execute on function cc18.board(),cc18.change(uuid,text,bigint,text,text),public.cc18_board(),public.cc18_change(uuid,text,bigint,text,text) to authenticated;
-grant execute on function cc18.health(),public.cc18_health() to service_role;
+grant execute on function cc18.health(),public.cc18_health(),cc18.stage_briefs(jsonb) to service_role;
 -- Service-only evaluation reads. No message bodies or contact details are returned by this RPC.
 create function cc18.review_cases() returns jsonb language sql stable security definer set jit=off set search_path='' set timezone='UTC' as $$
  select jsonb_agg(to_jsonb(a) order by id) from (
- select id,source,status,sales_stage,bot_paused,needs_marcus,eligible,restricted,reason,target,commitment,promised_by,booked,visited,quoted,partner_quote,broken,
- (nullif(crm_owner,'') is not null and target is not null) as assigned,activity from cc18.decisions where visible
+ select id,fingerprint,detail,source,status,sales_stage,bot_paused,needs_marcus,eligible,restricted,job as reason,check_at as target,commitment,promised_by,booked,visited,quoted,partner_quote,broken,
+ (nullif(crm_owner,'') is not null and check_at is not null) as assigned,activity from cc18.plans where visible
  ) a
 $$;
 create function public.cc18_review_cases() returns jsonb language sql stable security invoker set search_path='' as $$select cc18.review_cases()$$;

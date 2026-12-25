@@ -247,6 +247,16 @@ function Card({
           </p>
         </div>
       </div>
+      {t.detail && (
+        <div className="mt-3 rounded-xl bg-black/20 p-3">
+          <p className="text-[10px] font-semibold uppercase tracking-widest text-command-muted">
+            AI staff note · verify before acting
+          </p>
+          <p className="mt-1 text-sm leading-relaxed text-command-text">
+            {t.detail}
+          </p>
+        </div>
+      )}
       {t.commitment && !t.restricted && (
         <p className="mt-3 rounded-xl border border-command-gold/20 bg-command-gold/5 px-3 py-2 text-sm text-command-text">
           {promises[t.commitment]} · Original follow-up target{" "}
@@ -371,6 +381,18 @@ export default async function SalesDesk({
             .includes(query),
         )
       : subset;
+  const watching = sp.view === "watch" && !sp.lead && !query;
+  const monitor = (data.monitoring ?? []).filter((t) =>
+    sp.lead
+      ? t.id === sp.lead
+      : query
+        ? [t.name, t.owner, t.detail, t.source]
+            .join(" ")
+            .toLowerCase()
+            .includes(query)
+        : watching,
+  );
+  const tasks = watching ? [] : shown;
   const edit = can(auth.profile.role, "manage_followups"),
     assign = can(auth.profile.role, "assign_leads");
   const metrics = [
@@ -462,20 +484,40 @@ export default async function SalesDesk({
         {views.map(([v, n, group]) => (
           <a
             key={v}
-            className={view === v && !sp.lead && !query ? highlight : button}
-            aria-current={view === v && !sp.lead && !query ? "page" : undefined}
+            className={
+              view === v && !sp.lead && !query && !watching ? highlight : button
+            }
+            aria-current={
+              view === v && !sp.lead && !query && !watching ? "page" : undefined
+            }
             href={"/sales-desk?view=" + v}
           >
             {n}
             <span className="ml-2 text-xs opacity-80">{group.length}</span>
           </a>
         ))}
+        <a
+          href="/sales-desk?view=watch"
+          aria-current={watching ? "page" : undefined}
+          className={watching ? highlight : button}
+        >
+          Monitoring{" "}
+          <span className="ml-2 text-xs opacity-80">
+            {data.monitoring?.length || 0}
+          </span>
+        </a>
       </nav>
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-xl font-semibold">
-            {sp.lead ? "Selected enquiry" : query ? "Search results" : title} ·{" "}
-            {shown.length}
+            {sp.lead
+              ? "Selected enquiry"
+              : query
+                ? "Search results"
+                : watching
+                  ? "Monitoring"
+                  : title}{" "}
+            · {tasks.length + monitor.length}
           </h2>
           <p className="mt-1 text-xs text-command-muted">
             Internal deadlines in Singapore time. Task changes never contact
@@ -501,11 +543,40 @@ export default async function SalesDesk({
         </p>
       )}
       <div className="grid min-w-0 gap-3">
-        {shown.map((t) => (
+        {monitor.map((t) => (
+          <article
+            key={t.id}
+            className="rounded-2xl border border-command-line bg-command-card p-4"
+          >
+            <p className="text-xs text-command-muted">
+              {t.restricted ? "Outside sales" : "Monitoring"} · {t.owner} ·{" "}
+              {at(t.activity)} {t.paused ? " · Bot paused" : ""}
+            </p>
+            <h2 className="my-2 break-words text-lg font-semibold">
+              {t.name || "Enquiry " + t.id.slice(0, 6)}
+            </h2>
+            <p className="mb-3 text-sm leading-relaxed text-command-text">
+              {t.detail
+                ? "AI staff note · " + t.detail
+                : "No outstanding staff obligation detected. Check the conversation for context."}
+            </p>
+            <a
+              className={button}
+              href={
+                t.source === "WhatsApp"
+                  ? "/inbox?lead=" + t.id
+                  : "/leads/" + t.id
+              }
+            >
+              Open record
+            </a>
+          </article>
+        ))}
+        {tasks.map((t) => (
           <Card key={t.id} item={t} view={view} edit={edit} assign={assign} />
         ))}
       </div>
-      {!shown.length && (
+      {!tasks.length && !monitor.length && (
         <div className="rounded-xl border border-command-line p-6 text-center text-command-muted">
           No matching tasks.{" "}
           <a href="/sales-desk?view=all" className="text-command-cyan">

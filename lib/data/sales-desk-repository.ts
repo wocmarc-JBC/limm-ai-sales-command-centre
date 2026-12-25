@@ -27,6 +27,7 @@ export const reasons: Record<string, string> = {
   verify_route: "Verify the sender before proceeding",
 };
 export type Task = {
+  detail?: string;
   id: string;
   name: string;
   owner: string;
@@ -82,6 +83,17 @@ export type Desk = {
     assessments: number;
   };
   items: Task[];
+  monitoring?: Pick<
+    Task,
+    | "name"
+    | "id"
+    | "source"
+    | "activity"
+    | "detail"
+    | "restricted"
+    | "owner"
+    | "paused"
+  >[];
 };
 export type Command = {
   id: string;
@@ -108,6 +120,10 @@ function demo(): Desk {
     revision: 0,
     fingerprint: "d".repeat(32),
     reason,
+    detail:
+      i === 0
+        ? "Check the outstanding kitchen quotation. The client has asked for a progress update."
+        : undefined,
     tier,
     due: at([-2, 1, 26, 4, -900][i]),
     activity: at(-4),
@@ -126,6 +142,17 @@ function demo(): Desk {
     lastSync: at(0),
     lastScan: at(0),
     items,
+    monitoring: [
+      {
+        id: "00000000-0000-4000-a000-000000000009",
+        name: "Waiting for floor plan",
+        source: "WhatsApp",
+        activity: at(-5),
+        owner: "Marcus",
+        detail:
+          "The client was asked for a floor plan. Wait for the file before reviewing the kitchen.",
+      },
+    ],
     stats: {
       enquiries: 4,
       bookings: 2,

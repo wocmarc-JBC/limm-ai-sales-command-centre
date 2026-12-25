@@ -60,6 +60,8 @@ try {
     await go("?view=" + v);
     assert((await p.locator("article[data-task]").count()) > 0, v);
   }
+  await go("?view=watch");
+  assert.equal(await p.getByText("Waiting for floor plan").count(), 1);
   await go("?q=Condo");
   assert.equal(await p.locator("article[data-task]").count(), 1);
   await go();
