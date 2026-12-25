@@ -238,10 +238,12 @@ revoke all on function cc18.stage_briefs(jsonb),cc18.save_briefs(jsonb),public.c
 grant execute on function cc18.stage_briefs(jsonb),public.cc18_stage_briefs(jsonb) to service_role;
 create view cc18.plans as
 select d.*,case
- when d.pitch then 'Possible supplier or marketing offer. Verify the sender in the original thread and keep this out of renovation follow-up. '||coalesce(b.detail,'')
+ when d.pitch then 'Non-sales hold. This is a supplier or marketing approach. Exclude from all sales follow-up. '||coalesce(b.detail,'')
  when d.issuer then (case when d.visited is not null then 'Site visit already verified. ' else '' end)||'A partner sent costing by email. Confirm the issuing company and record any client decision before counting a LIMM quote. Do not duplicate the visit or the quotation.'
  when d.booked is not null and (d.visited is null or d.visited<d.booked) then 'Calendar booking only. Verify attendance and the outcome with staff before arranging another visit. '||coalesce(b.detail,'')
  when d.broken then 'Check for a later successful reply or offline resolution. The failed message did not reach the client. '||coalesce(b.detail,'')
+ when d.reason='review_answer' and d.question ~* '(when|send a person|chat|request a quot|cost estimates|inspection|site visit)' then 'Unanswered request escalated to the owner. Check for an offline resolution first. '||coalesce(b.detail,'')
+ when d.reason='client_waiting' and d.outgoing is null then 'No successful WhatsApp response on file. Owner to investigate now and determine the appropriate permitted response. '||coalesce(b.detail,'')
  when d.chasing then 'Client is chasing an update. Check progress with the owner now. '||coalesce(b.detail,'')
  else b.detail end as detail,
  coalesce(d.reason,case when b.attention and d.visible and d.sales_stage not in ('Lost','Archived','Won') and d.lost_date is null
@@ -257,7 +259,7 @@ with j as (
  from cc18.plans d left join cc18.work w on w.lead_id=d.id where d.job is not null
 )
 select j.id,j.company_id,j.client_name,j.source,j.visible,j.eligible,j.bot_paused,j.needs_marcus,j.status,j.sales_stage,j.quotation_status,j.created_at,j.crm_owner,j.crm_due,j.won_date,j.lost_date,j.inbound_count,j.outbound_count,j.delivered_count,j.incoming,j.outgoing,j.received,j.failed,j.question,j.answer,j.format,j.last_id,j.chased,j.pitch,j.pledged,j.pledged_text,j.pledged_at,j.promised_quote,j.quote_text,j.quote_claim,j.contact_proof,j.mail_in,j.mail_out,j.partner_quote,j.review,j.reviewed,j.signal_at,j.booked,j.visited,j.quoted,j.accepted,j.won,j.contract_value,j.paid,j.files,j.file_at,j.assessments,j.score,j.scored_at,j.last_in,j.last_out,j.activity,j.commitment,j.restricted,j.qa,j.waiting,j.chasing,j.broken,j.issuer,j.promised_by,j.low_score,j.job as reason,j.target,j.fingerprint,j.owner_name,j.revision,j.result,j.due_at,case when result is not null then 'closed' when restricted then 'review'
- when activity<now()-interval '30 days' and coalesce(booked,activity)<now()-interval '30 days' and not issuer and revision=0 and qa is null then 'history'
+ when activity<now()-interval '30 days' and coalesce(booked,activity)<now()-interval '30 days' and not issuer and revision=0 and qa is null and job not in ('client_chasing','new_enquiry','client_waiting','quote_promise') and not (job='review_answer' and question ~* '(when|send a person|chat|request a quot|cost estimates|inspection|site visit)') then 'history'
  when due_at<=now() then 'overdue' when due_at<=now()+interval '2 hours' then 'soon' else 'planned' end as tier,j.detail
 from j;
 
@@ -400,8 +402,11 @@ create function cc18.review_cases() returns jsonb language sql stable security d
  select jsonb_agg(to_jsonb(a) order by id) from (
  select id,fingerprint,detail,(select b.detail from cc18.briefs b where b.lead_id=plans.id and b.fingerprint=plans.fingerprint) as staff_note,source,status,sales_stage,bot_paused,needs_marcus,eligible,restricted,job as reason,check_at as target,commitment,promised_by,booked,visited,quoted,partner_quote,broken,
  (nullif(crm_owner,'') is not null and check_at is not null) as assigned,activity,
+ case when job is not null then 'named staff owner' end as assignee,
+ case when pitch then 'supplier or promotional sender, blocked from sales' when restricted then 'sender review, excluded from sales' else 'client' end as disposition,
+ case when source='Website' then (select jsonb_build_object('property',b.property_type,'service',b.service_type) from cc18.base b where b.id=plans.id) end as form,
  case when job is null then 'monitor' when restricted then 'sender verification only'
- when activity<now()-interval '30 days' and coalesce(booked,activity)<now()-interval '30 days' and not issuer and qa is null then 'older than 30 days, staff to check actual outcome before any follow-up'
+ when activity<now()-interval '30 days' and coalesce(booked,activity)<now()-interval '30 days' and not issuer and qa is null and job not in ('client_chasing','new_enquiry','client_waiting','quote_promise') and not (job='review_answer' and question ~* '(when|send a person|chat|request a quot|cost estimates|inspection|site visit)') then 'older than 30 days, staff to check actual outcome before any follow-up'
  when check_at<=now() then 'overdue, escalated in the priority queue for immediate staff review' else 'upcoming staff task' end as desk,
  case when job is not null then 'Internal check only. Preserve bot pause. No customer contact, rerouting, booking or price approval.' end as action_limits,
  case when job is not null then 'Named owner, internal review deadline based on historical event time, not a confirmed client appointment' end as deadline_type
