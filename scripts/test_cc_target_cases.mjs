@@ -74,3 +74,25 @@ for (const s of [
 console.log(
   "PASS buyer, provider, employment, attachment bursts, contact requests and isolated links",
 );
+
+for (const [intro, expected] of [
+  ["Can you quote my condo kitchen?", "client"],
+  [
+    "Our ad space is available. Would your company like to advertise in our magazine?",
+    "supplier",
+  ],
+  ["I am looking for any kind of metal job", "job_subcon"],
+]) {
+  const rows = [
+    synthetic(intro),
+    ...Array.from({ length: 18 }, (_, n) => ({
+      ...synthetic("[WhatsApp image received]", n + 1),
+      metadata: { messageType: "image" },
+    })),
+  ];
+  const i = request(rows);
+  assert.equal(i.intentGateDecision.deskSection, expected, intro);
+  if (expected !== "client")
+    assert(!(await planEnquiry(i, offline)).decision.shouldReply);
+}
+console.log("PASS sender direction survives 18 successive images");

@@ -11,6 +11,7 @@ const files = [
   "next.config.mjs",
   "lib/cc-operator-mail.ts",
   "lib/cc-visual.ts",
+  "lib/data/supabase-admin.ts",
   "lib/cc-pdf-worker.cjs",
   "scripts/test_cc_operator_alert.mjs",
   "scripts/test_cc_target_cases.mjs",

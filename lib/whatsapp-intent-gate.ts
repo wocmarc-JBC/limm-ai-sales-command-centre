@@ -165,7 +165,18 @@ export function normalizeInboundContent(input: {
   recentMessages?: LeadMessage[];
   lead?: Lead | null;
 }): NormalizedInboundContent {
-  const recentMeaningfulMessages = assembleRecentContext(input.recentMessages ?? []);
+  // A burst of photos must not push the sender's own explanation out of the role check.
+  // Preserve at most ten messages and never borrow another lead's statements.
+  const available=(input.recentMessages||[]).filter(m=>!input.lead?.id || !m.leadId || m.leadId===input.lead.id);
+  let recentMeaningfulMessages = assembleRecentContext(available);
+  if (["image","document","unsupported"].includes(input.currentMessageType) && available.length>WHATSAPP_INTENT_CONTEXT_MESSAGE_LIMIT){
+    const anchors=available.filter(m=>m.direction==="inbound" && m.channel==="whatsapp" && isMeaningfulConversationMessage(m) &&
+      (!m.metadata?.messageType || m.metadata.messageType==="text" || !!m.metadata.caption) &&
+      !/^\[.*whatsapp .*received.*\]$|^confirmed (?:meta|facebook|instagram) ad context/i.test(m.body.trim()))
+      .sort((a,b)=>timestamp(a)-timestamp(b)).slice(-3);
+    const extra=anchors.filter(m=>!recentMeaningfulMessages.includes(m));
+    if(extra.length)recentMeaningfulMessages=assembleRecentContext([...extra,...recentMeaningfulMessages.slice(extra.length)]);
+  }
   const inbound = recentMeaningfulMessages
     .filter((message) => message.direction === "inbound")
     .map((message) => `${message.body} ${metadataText(message)}`.trim())
@@ -435,7 +446,7 @@ export function classifyConversationIntent(input: {
       suggestedReply = "您好，请问您是需要我们帮忙装修，还是想向我们提供材料或施工服务？";
     if (classified.intent === "recruitment_job_enquiry")
       suggestedReply = chinese ? "谢谢您联系 LIMM Works。求职信息已收到，目前还不能确认是否有合适的空缺。" :
-        "Thanks for contacting LIMM Works about work. We’ve received your enquiry, but we can’t confirm any vacancies here.";
+        "Thanks for your interest in working with LIMM Works. We’ve received your enquiry, but we can’t confirm any vacancies here.";
     if (classified.intent === "vendor_supplier_solicitation") {
       if (classified.deskSection === "job_subcon")
         suggestedReply = chinese ? "谢谢您介绍施工服务，我们会保留您的联系方式，有合适的工程再联系您。" :

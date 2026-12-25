@@ -94,7 +94,7 @@ export function request(rows, patch = {}) {
   const intentGateDecision = classifyConversationIntent({
     currentMessageText: m.body,
     currentMessageType: m.metadata.messageType,
-    recentMessages: prev.slice(0, 10),
+    recentMessages: prev,
     lead,
     botPaused: lead.botPaused,
   });

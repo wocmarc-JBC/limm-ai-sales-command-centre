@@ -1,9 +1,10 @@
 import "server-only";
+export { downloadPrivate } from "./data/supabase-admin";
 import { createHash } from "node:crypto";
 import { Worker } from "node:worker_threads";
 import { join } from "node:path";
 import sharp from "sharp";
-import { getSupabaseAdminClient } from "./data/supabase-admin";
+import { downloadPrivate, getSupabaseAdminClient } from "./data/supabase-admin";
 import { canPropose, humanRequest } from "./cc-ai-contract";
 import type { WhatsAppReplyDecisionInput as Input } from "./whatsapp-reply-decision";
 
@@ -265,6 +266,8 @@ export function projectMessages(i: Input) {
         m.channel === "whatsapp" &&
         m.direction === "inbound" &&
         !!m.providerMessageId &&
+        (!["image", "document"].includes(i.inboundMessageType) ||
+          m.providerMessageId === i.providerMessageId) &&
         ["image", "document"].includes(String(m.metadata?.messageType)) &&
         !sensitive.test(
           String(m.metadata?.caption || "") +
@@ -274,50 +277,6 @@ export function projectMessages(i: Input) {
     )
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .slice(0, 3);
-}
-// Use the fixed service endpoint. No user links, redirects or signed URLs. Stop streaming on size mismatch.
-export async function downloadPrivate(
-  path: string,
-  limit: number,
-  transport: typeof fetch = fetch,
-) {
-  const root = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, "");
-  const key =
-    process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (
-    root !== "https://rsdzfzkgkvzfuuyaoymp.supabase.co" ||
-    !key ||
-    !/^leads\/[a-zA-Z0-9_-]+\/[a-zA-Z0-9_-]+\/[a-zA-Z0-9_.-]+$/.test(path) ||
-    limit < 1 ||
-    limit > ceiling
-  )
-    throw Error("invalid storage");
-  const response = await transport(
-    root + "/storage/v1/object/authenticated/client-files/" + path,
-    {
-      method: "GET",
-      cache: "no-store",
-      redirect: "error",
-      signal: AbortSignal.timeout(5200),
-      headers: { apikey: key, Authorization: "Bearer " + key },
-    },
-  );
-  if (!response.ok || !response.body) throw Error("missing");
-  const reader = response.body.getReader(),
-    pieces: Uint8Array[] = [];
-  let n = 0;
-  try {
-    for (;;) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
-      n += chunk.value.length;
-      if (n > limit) throw Error("size");
-      pieces.push(chunk.value);
-    }
-  } finally {
-    await reader.cancel().catch(() => undefined);
-  }
-  return Buffer.concat(pieces, n);
 }
 export async function liveVisual(i: Input): Promise<FileEvidence[]> {
   const messages = projectMessages(i);
@@ -334,6 +293,11 @@ export async function liveVisual(i: Input): Promise<FileEvidence[]> {
       .eq("is_test", false)
       .eq("is_spam", false)
       .eq("lead_eligible", true)
+      .eq("conversation_intent", "genuine_new_renovation_lead")
+      .eq("conversation_route", "sales_lead")
+      .eq("bot_paused", false)
+      .is("duplicate_of", null)
+      .is("project_id", null)
       .eq("desk_section", "client")
       .is("deleted_at", null)
       .is("archived_at", null)

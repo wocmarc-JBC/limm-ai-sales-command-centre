@@ -401,7 +401,7 @@ export async function handleWhatsAppInboundMessage(
   try {
     // Saving an inbound can itself activate an operator or database hold.
     const [history, control] = await Promise.all([
-      listRecentLeadMessagesForWebhook(lead.id, WHATSAPP_INTENT_CONTEXT_MESSAGE_LIMIT),
+      listRecentLeadMessagesForWebhook(lead.id, ai.selected ? 40 : WHATSAPP_INTENT_CONTEXT_MESSAGE_LIMIT),
       getWhatsAppLeadControlState(lead.id)
     ]);
     if (!control || control.id!==lead.id || !history.some(m => m.id===savedInboundMessage.id))
