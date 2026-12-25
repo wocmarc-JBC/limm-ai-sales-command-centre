@@ -190,20 +190,37 @@ const instruction =
 async function explain(c) {
   const { id, fingerprint, detail, ...facts } = c;
   const t = grouped.get(id);
-  for (let i = 0; i < 3; i++) {
+  let issue = "no_output";
+  for (let i = 0; i < 4; i++) {
     try {
       const note = await structured(
         "gpt-5.4-mini",
         "follow_through",
         briefSchema,
-        instruction,
+        i
+          ? instruction +
+              " Use at most 175 characters. Refer to the site and the client without any placeholders."
+          : instruction,
         {
           facts,
           messages: t.length > 18 ? [...t.slice(0, 3), ...t.slice(-15)] : t,
         },
         Date.now() + 14000,
       );
-      const clean = mask(note.detail).replace(/\s+/g, " ").trim();
+      const clean = mask(note.detail)
+        .replace(/\[location\]/gi, "the project site")
+        .replace(/\[contact\]/gi, "contact details")
+        .replace(/\[person\]/gi, "the client")
+        .replace(/\[link\]/gi, "the reference")
+        .replace(/\[greeting\]/gi, "a greeting")
+        .replace(/\s+/g, " ")
+        .trim();
+      issue =
+        clean.length > 360
+          ? "long"
+          : clean.length < 15
+            ? "short"
+            : "validation";
       if (
         typeof note.attention === "boolean" &&
         clean.length >= 15 &&
@@ -213,10 +230,17 @@ async function explain(c) {
         )
       )
         return { id, fingerprint, detail: clean, attention: note.attention };
-    } catch {}
-    await new Promise((r) => setTimeout(r, (i + 1) * 800));
+    } catch (e) {
+      issue = String(Number(e.status) || "invalid_result");
+    }
+    await new Promise((r) => setTimeout(r, (i + 1) * 1200));
   }
-  throw Error("Staff note unavailable");
+  console.log(
+    "PHASE18_UNAVAILABLE",
+    batch.findIndex((b) => b.id === id),
+    issue,
+  );
+  return null;
 }
 if (process.argv.includes("--stage")) {
   const staged = new Array(batch.length);
@@ -224,30 +248,34 @@ if (process.argv.includes("--stage")) {
   async function author() {
     while (cursor < batch.length) {
       const i = cursor++;
-      staged[i] = await explain(batch[i]);
+      staged[i] = batch[i].detail ? null : await explain(batch[i]);
     }
   }
   await Promise.all(Array.from({ length: 4 }, author));
-  const response = await native(root + "/rest/v1/rpc/cc18_stage_briefs", {
-    method: "POST",
-    headers: {
-      apikey: key,
-      Authorization: "Bearer " + key,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ items: staged }),
-    redirect: "error",
-    signal: AbortSignal.timeout(22000),
-  });
-  assert(response.ok, "Could not stage private briefs " + response.status);
-  assert.equal(await response.json(), staged.length);
+  const written = staged.filter(Boolean);
+  if (written.length) {
+    const response = await native(root + "/rest/v1/rpc/cc18_stage_briefs", {
+      method: "POST",
+      headers: {
+        apikey: key,
+        Authorization: "Bearer " + key,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ items: written }),
+      redirect: "error",
+      signal: AbortSignal.timeout(22000),
+    });
+    assert(response.ok, "Could not stage private briefs " + response.status);
+    assert.equal(await response.json(), written.length);
+  }
   const verified = await get("rpc/cc18_review_cases");
   assert.equal(verified.length, batch.length);
   for (let i = 0; i < verified.length; i++) {
     assert(
-      verified[i].id === staged[i].id &&
-        verified[i].fingerprint === staged[i].fingerprint &&
-        verified[i].detail === staged[i].detail,
+      verified[i].id === batch[i].id &&
+        verified[i].fingerprint === batch[i].fingerprint &&
+        verified[i].detail &&
+        verified[i].detail === (staged[i] || batch[i]).detail,
       "Missing or changed task",
     );
     batch[i] = verified[i];
