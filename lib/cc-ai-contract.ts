@@ -4,7 +4,7 @@ import { validateWhatsAppAutoReply } from "./whatsapp-safety";
 import { applySemanticDuplicateGuard } from "./whatsapp-conversation-safety";
 import { isWithdrawal } from "./whatsapp-followup-consent";
 
-export const CC_AI_VERSION = "enquiry-v17.2";
+export const CC_AI_VERSION = "enquiry-v17.3";
 export const moves = [
   "answer",
   "ask",
@@ -229,7 +229,7 @@ export function issuesFor(p: Plan, i: Input, c: Context) {
   )
     issues.push("property_conflict");
   if (
-    /\b(?:wall tiles?|tiling|retile|re-?tiling|build.{0,25}walls?|wallpaper)\b|墙砖/i.test(
+    /\b(?:wall (?:(?:and|&) floor )?tiles?|tiling|retile|re-?tiling|build.{0,25}walls?|wallpaper)\b|墙砖/i.test(
       latest,
     ) &&
     /(?:wall (?:hack|removal)|hack(?:ing)? (?:the |a )?wall|structural wall|which wall|拆墙)/i.test(
