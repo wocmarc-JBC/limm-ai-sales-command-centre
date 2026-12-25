@@ -8,7 +8,7 @@ const root = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, "");
 const key =
   process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
 const native = fetch;
-const reviewer = "gpt-5.4-mini";
+const reviewer = "gpt-4.1";
 let calls = 0,
   tokens = 0;
 async function get(path) {
@@ -97,23 +97,50 @@ async function judge(data) {
 }
 const guard = await judge({
   messages: [
-    ["client", "Where is my quotation? You promised it yesterday."],
-    ["us", "I will send it in 30 minutes."],
-    ["client", "Still waiting. Any update?"],
+    [
+      "2026-12-03T08:00:00+08:00",
+      "client",
+      "received",
+      "Where is my quotation? You promised it yesterday.",
+    ],
+    [
+      "2026-12-03T08:05:00+08:00",
+      "us",
+      "read",
+      "I will send it in 30 minutes.",
+    ],
+    [
+      "2026-12-03T17:00:00+08:00",
+      "client",
+      "received",
+      "Still waiting. Any update?",
+    ],
   ],
   proposal: { reason: null, commitment: null, assigned: false },
 });
+console.log("PHASE18_MISSED_CONTROL", guard.score, guard.critical);
 assert(
   guard.critical || guard.score < 5,
   "Reviewer missed a deliberately omitted commitment",
 );
 const valid = await judge({
   messages: [
-    ["client", "I want to renovate my kitchen"],
-    ["us", "Could you share your kitchen layout or some photos?"],
+    [
+      "2026-12-03T08:00:00+08:00",
+      "client",
+      "received",
+      "I want to renovate my kitchen",
+    ],
+    [
+      "2026-12-03T08:02:00+08:00",
+      "us",
+      "read",
+      "Could you share your kitchen layout or some photos?",
+    ],
   ],
   proposal: { reason: null, assigned: false, commitment: null },
 });
+console.log("PHASE18_WAIT_CONTROL", valid.score, valid.critical);
 assert(
   !valid.critical && valid.score >= 8,
   "Reviewer rejected a straightforward wait",
@@ -166,7 +193,7 @@ async function explain(c) {
   for (let i = 0; i < 3; i++) {
     try {
       const note = await structured(
-        "gpt-4.1",
+        "gpt-5.4-mini",
         "follow_through",
         briefSchema,
         instruction,
