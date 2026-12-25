@@ -252,11 +252,39 @@ export async function planEnquiry(
         "passive_event",
       ),
     );
+  // If the person already contacted the number we supplied, do not restart intake.
+  if (
+    !/[?？]/.test(c.latest) &&
+    /\b(?:i|we)(?:['’]ve| have)? (?:already )?(?:sent|send|forwarded|messaged|contacted) .{0,44}\b(?:number|contact) (?:you (?:gave|shared|sent)|provided)|(?:sent|send) (?:a |the )?(?:message|details) to (?:this|that) number/i.test(
+      c.latest,
+    ) &&
+    !/\b(?:but|still|however|quote|waiting|need|please|update|no response|no reply)\b/i.test(
+      c.latest,
+    )
+  )
+    return result(
+      decision(
+        i,
+        {
+          role: g.leadEligible ? "buyer" : "uncertain",
+          move: "quiet",
+          text: "",
+          permission: false,
+        },
+        null,
+        0,
+        "contact_acknowledgment",
+      ),
+    );
   const unreadable =
     i.inboundMessageType === "unsupported" ||
     /whatsapp unsupported received/i.test(c.latest);
   if (unreadable && !g.leadEligible) return hold("unreadable_review");
   if (i.rateLimitExceeded || !i.openAiEnabled) return hold("staff_review");
+  if (g.leadEligible && ["image", "document"].includes(i.inboundMessageType)) {
+    if (["none", "unknown", "catalogue"].includes(c.facts.currentVisual))
+      return hold("file_requires_review");
+  }
   const deadline = now + 31000;
   let feedback = unreadable
     ? "An unsupported inbound event followed the last customer message. You cannot see what it contained. Respect earlier site visit or quote requests. Gently ask to resend the unreadable item as a photo, PDF or short text. Use file or transfer, no consent. For non-buyers return hold."

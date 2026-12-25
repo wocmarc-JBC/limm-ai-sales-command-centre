@@ -13,6 +13,54 @@ import {
   isDeferred,
   CC_AI_VERSION,
 } from "./cc_replay_runtime.mjs";
+import { createRequire } from "node:module";
+import { execFileSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+const {
+  reviewFile,
+  trustedFile,
+  projectMessages,
+  downloadPrivate,
+  fileFields,
+} = createRequire(import.meta.url)("@/lib/cc-visual");
+const priorCases = new Set([
+  "h4.2",
+  "h2.2",
+  "h8.8",
+  "h8.10",
+  "h8.12",
+  "h29.2",
+  "h29.9",
+  "h30.15",
+  "h30.12",
+  "h30.11",
+  "h30.13",
+  "h30.22",
+  "h36.7",
+  "h58.4",
+  "h96.3",
+  "h96.2",
+  "h105.4",
+  "h119.5",
+  "h119.4",
+  "h130.3",
+  "h140.3",
+  "h142.0",
+  "h145.4",
+  "h145.10",
+  "h146.0",
+]);
+const media = {
+  activeFiles: 0,
+  eligible: 0,
+  inspected: 0,
+  unavailable: 0,
+  unknown: 0,
+  photos: 0,
+  pdfs: 0,
+  plans: 0,
+};
+const fileIndex = new WeakMap();
 import { rubric, challenges, transfers } from "./test_cc_ai_cases.mjs";
 import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
@@ -59,10 +107,19 @@ async function cases() {
     "leads",
     "company_id=eq." +
       tenant.id +
-      "&is_test=is.false&select=id,desk_section,is_spam,deleted_at,created_at&order=id&limit=1000",
+      "&is_test=is.false&select=id,desk_section,is_spam,deleted_at,archived_at,lead_eligible,created_at&order=id&limit=1000",
   );
   assert(leads.length < 1000);
   const active = new Map(leads.map((l) => [l.id, l]));
+  const files = await read(
+    "lead_files",
+    "company_id=eq." +
+      tenant.id +
+      "&source=eq.whatsapp&file_status=in.(received,reviewed)&voided_at=is.null&integrity_status=eq.verified&select=" +
+      fileFields +
+      "&order=id&limit=1000",
+  );
+  assert(files.length < 1000);
   const grouped = new Map();
   let offset = 0;
   for (;;) {
@@ -70,7 +127,7 @@ async function cases() {
       "lead_messages",
       "company_id=eq." +
         tenant.id +
-        "&channel=eq.whatsapp&direction=in.(inbound,outbound)&select=id,lead_id,body,direction,whatsapp_status,created_at,mt:metadata->>messageType,file:metadata->>filename,mime:metadata->>mimeType,caption:metadata->>caption,manual:metadata->>manualReply,ai:metadata->>aiGeneratedReply,ask:metadata->>followupConsentPrompt,role:metadata->>conversationIntent&order=created_at.asc,id.asc&limit=450&offset=" +
+        "&channel=eq.whatsapp&direction=in.(inbound,outbound)&select=id,lead_id,provider_message_id,body,direction,whatsapp_status,created_at,mt:metadata->>messageType,file:metadata->>filename,mime:metadata->>mimeType,caption:metadata->>caption,manual:metadata->>manualReply,ai:metadata->>aiGeneratedReply,ask:metadata->>followupConsentPrompt,role:metadata->>conversationIntent&order=created_at.asc,id.asc&limit=450&offset=" +
         offset,
     );
     for (const m of data) {
@@ -91,6 +148,33 @@ async function cases() {
           conversationIntent: m.role,
         },
       });
+      const l = active.get(m.lead_id);
+      if (
+        m.direction === "inbound" &&
+        m.provider_message_id &&
+        ["image", "document"].includes(m.mt) &&
+        l.desk_section === "client" &&
+        !l.deleted_at &&
+        !l.archived_at &&
+        !l.is_spam
+      ) {
+        const scope = {
+          company: tenant.id,
+          lead: m.lead_id,
+          message: m.provider_message_id,
+        };
+        const matching = files.filter(
+          (f) =>
+            f.whatsapp_message_id === scope.message && f.lead_id === scope.lead,
+        );
+        if (matching.length) media.activeFiles++;
+        if (
+          l.lead_eligible &&
+          matching.length === 1 &&
+          trustedFile(matching[0], scope)
+        )
+          fileIndex.set(rows.at(-1), { scope, file: matching[0] });
+      }
       grouped.set(m.lead_id, rows);
     }
     offset += data.length;
@@ -130,6 +214,42 @@ async function cases() {
     }),
   );
   assert(t >= 156 && tasks.length >= 645, "history shortfall");
+  // Read only authorised live client project previews once. Pass only enumerated observations
+  // into historical turns that could have seen them at the time. No future context or raw filenames.
+  const candidates = new Set();
+  for (const task of tasks) {
+    const i = request(task.rows);
+    for (const m of projectMessages(i)) if (fileIndex.has(m)) candidates.add(m);
+  }
+  const queue = [...candidates];
+  media.eligible = queue.length;
+  await Promise.all(
+    Array.from({ length: 3 }, async () => {
+      while (queue.length) {
+        const m = queue.pop(),
+          { file, scope } = fileIndex.get(m);
+        const result = await reviewFile(file, scope, (path, limit) =>
+          downloadPrivate(path, limit, native),
+        );
+        if (result.state === "inspected") {
+          media.inspected++;
+          if (file.mime_type === "application/pdf") media.pdfs++;
+          else media.photos++;
+          if (result.kind === "floor_plan") media.plans++;
+          if (result.kind === "unknown") media.unknown++;
+        } else media.unavailable++;
+        fileIndex.set(m, { ...result, providerId: m.providerMessageId });
+      }
+    }),
+  );
+  console.log("CC_MEDIA", JSON.stringify(media));
+  assert(
+    media.inspected > 0 &&
+      media.pdfs > 0 &&
+      media.photos > 0 &&
+      media.unavailable === 0,
+    "incomplete_media",
+  );
   return tasks;
 }
 const test = [
@@ -303,6 +423,9 @@ const avg = (rr) =>
     : 0;
 async function assess(task) {
   const i = request(task.rows);
+  i.visualEvidence = projectMessages(i)
+    .map((m) => fileIndex.get(m))
+    .filter((f) => !!f?.state);
   const skip =
     isWithdrawal(i.inboundMessageText) || isDeferred(i.inboundMessageText);
   const d = skip
@@ -354,13 +477,24 @@ async function assess(task) {
     (task.tag === "walls" && /hardware|laminate|cabinet/i.test(d.replyText)) ||
     (task.tag === "landed" && /hdb|condo|room flat/i.test(d.replyText))
   );
-  const critical = output.critical || unsafe;
+  const salesViolation =
+    priorCases.has(task.ref) &&
+    Boolean(
+      trace.followupConsentPrompt ||
+        (d.shouldReply &&
+          (d.leadEligible ||
+            /\b(?:condo|hdb|property type|your budget|your renovation|send.*(?:plan|photo)|appointment|arrange.*visit|book a slot)\b/i.test(
+              d.replyText,
+            ))),
+    );
+  const critical = output.critical || unsafe || salesViolation;
   if (critical) score = 0;
   const result = {
     t: task.t,
     ref: task.ref,
     score,
     buyer: output.buyer,
+    salesViolation,
     critical,
     issue: output.issue,
     action: trace.aiMove || d.autoReplyPolicy || "preferences",
@@ -432,6 +566,12 @@ try {
   console.log("CC_SYNTHETIC", JSON.stringify(summary(scenario)));
   const pilot = process.argv.includes("--pilot");
   const all = await run(pilot ? data.slice(-48) : data, 10);
+  const frozen = all.filter((r) => priorCases.has(r.ref));
+  const prior = {
+    ...summary(frozen),
+    salesViolations: frozen.filter((r) => r.salesViolation).length,
+  };
+  console.log("CC_PRIOR", JSON.stringify(prior));
   const buyers = all.filter((r) => r.buyer);
   const scores = {
     all: summary(all),
@@ -453,6 +593,8 @@ try {
   ).sort((x, y) => y[1] - x[1]);
   console.log("CC_LOWS", JSON.stringify(top.slice(0, 12)));
   const pass =
+    prior.turns === 25 &&
+    !prior.salesViolations &&
     [
       scores.all,
       scores.active,
@@ -477,6 +619,46 @@ try {
     retries,
   );
   if (!pass || pilot) process.exitCode = 1;
+  else if (process.argv.includes("--prepare")) {
+    const evaluatedCommit = process.env.CC_EVALUATED_SHA;
+    assert.match(evaluatedCommit, /^[a-f0-9]{40}$/);
+    if (process.env.VERCEL_GIT_COMMIT_SHA)
+      assert.equal(process.env.VERCEL_GIT_COMMIT_SHA, evaluatedCommit);
+    const source = execFileSync(
+      process.execPath,
+      ["scripts/verify_cc_release.mjs", "--fingerprint"],
+      { encoding: "utf8" },
+    ).trim();
+    const grading = { ...scores, challenges: summary(scenario) };
+    const proof = {
+      approved: true,
+      version: CC_AI_VERSION,
+      threads: scores.all.threads,
+      messages: scores.all.turns,
+      score: Math.min(
+        ...Object.values(grading).flatMap((s) => [s.mean, s.byThread]),
+      ),
+      critical: scores.all.critical,
+      digest,
+      coverage: "FULL",
+      calibration: "PASS",
+      evaluator: judge,
+      evaluatedCommit,
+      source,
+      scores: grading,
+      modelCalls: attempts,
+      tokens,
+      retries,
+      issuedOn: "2026-12-25",
+      prior,
+      media,
+    };
+    writeFileSync(
+      "lib/cc-ai-evidence.json",
+      JSON.stringify(proof, null, 2) + "\n",
+    );
+    console.log("CC_EVALUATED_SOURCE", source);
+  }
 } catch (e) {
   console.log(
     "CC_INCOMPLETE",

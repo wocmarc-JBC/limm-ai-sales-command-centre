@@ -1,10 +1,9 @@
 import type { WhatsAppReplyDecisionInput as Input } from "./whatsapp-reply-decision";
-import { attachmentEvidence } from "./whatsapp-grounded-context";
 import { validateWhatsAppAutoReply } from "./whatsapp-safety";
 import { applySemanticDuplicateGuard } from "./whatsapp-conversation-safety";
 import { isWithdrawal } from "./whatsapp-followup-consent";
 
-export const CC_AI_VERSION = "enquiry-v17.4";
+export const CC_AI_VERSION = "enquiry-v17.5";
 export const moves = [
   "answer",
   "ask",
@@ -109,8 +108,23 @@ export function contextFor(i: Input) {
     (m) => !i.providerMessageId || m.providerMessageId !== i.providerMessageId,
   );
   const incoming = chronological.filter((m) => m.direction === "inbound");
-  const files = incoming.map(attachmentEvidence);
-  const observed = files.filter((m) => m.attachment).length;
+  // A filename, free-form caption or incoming webhook label is never a visual receipt.
+  const media = incoming.filter((m) =>
+    ["image", "document"].includes(String(m.metadata?.messageType)),
+  );
+  const files = (i.visualEvidence || []).filter(
+    (f) =>
+      f.state === "inspected" &&
+      !!f.providerId &&
+      media.some((m) => m.providerMessageId === f.providerId),
+  );
+  const current = files.find((f) => f.providerId === i.providerMessageId);
+  const considered = ["image", "document"].includes(i.inboundMessageType)
+    ? current
+      ? [current]
+      : []
+    : files;
+  const observed = considered.length;
   const project = String(i.lead.propertyType || "").trim();
   const facts = {
     property:
@@ -123,8 +137,10 @@ export function contextFor(i: Input) {
     budgetOnFile: !!i.lead.intakeProfile?.budgetExpectation,
     timeOnFile: !!i.lead.intakeProfile?.timeline,
     attachments: observed,
-    plan: files.some((f) => f.plan),
-    sitePhoto: files.some((f) => f.photo),
+    plan: considered.some((f) => f.kind === "floor_plan"),
+    sitePhoto: considered.some((f) => f.kind === "site_photo"),
+    currentVisual: current?.kind || "none",
+    uploadsInHistory: media.length,
   };
   const tail = prior.slice(-20);
   const earlier = prior
@@ -260,6 +276,28 @@ export function issuesFor(p: Plan, i: Input, c: Context) {
     !/(?:not |don.t |haven.t|can.t|no |没)/i.test(text)
   )
     issues.push("unverified_attachment");
+  if (
+    !c.facts.sitePhoto &&
+    /\b(?:received|got|have|see) (?:the |your )?site photos?|收到.{0,6}现场照片/i.test(
+      text,
+    ) &&
+    !/haven.t|can.t|don.t|not |没|无法/.test(text)
+  )
+    issues.push("unverified_photo");
+  if (
+    !c.facts.plan &&
+    /\b(?:floor ?plan|layout|drawing).{0,20}(?:received|is here|came through|looks clear)|thanks? (?:you )?for (?:sending |sharing )?(?:your |the )?(?:floor ?plan|layout|drawing)\b/i.test(
+      text,
+    ) &&
+    !/haven.t|can.t|don.t|not |没|无法/.test(text)
+  )
+    issues.push("unverified_plan");
+  if (
+    /\b(?:reviewed|verified|measured|confirmed the dimensions|analysed|inspected) (?:the |your )?(?:image|plan|floor ?plan|drawing|layout|photo|document)\b/i.test(
+      text,
+    )
+  )
+    issues.push("no_professional_review_claim");
   if (
     /\b(?:landed|rebuild|a\s*&\s*a)\b/i.test(client) &&
     /(?:which|what|main) (?:main )?areas/i.test(text)

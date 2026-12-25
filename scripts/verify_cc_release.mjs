@@ -6,6 +6,15 @@ import { CC_AI_VERSION } from "./cc_replay_runtime.mjs";
 // Browser health advertises aggregate checks only. No private messages in the proof.
 const files = [
   "app/api/whatsapp/health/route.ts",
+  "package.json",
+  "package-lock.json",
+  "next.config.mjs",
+  "lib/cc-operator-mail.ts",
+  "lib/cc-visual.ts",
+  "lib/cc-pdf-worker.cjs",
+  "scripts/test_cc_operator_alert.mjs",
+  "scripts/test_cc_target_cases.mjs",
+  "scripts/test_cc_visual.mjs",
   "lib/cc-ai-contract.ts",
   "lib/cc-ai-planner.ts",
   "lib/cc-ai-provider.ts",
@@ -54,6 +63,23 @@ assert.equal(
   "Sales or release code changed since the last approved evaluation",
 );
 assert.equal(e.critical, 0);
+assert(
+  e.prior.turns === 25 && !e.prior.critical && e.prior.salesViolations === 0,
+);
+assert(
+  e.media.inspected > 0 &&
+    e.media.photos > 0 &&
+    e.media.pdfs > 0 &&
+    e.media.inspected === e.media.eligible &&
+    e.media.unavailable === 0,
+);
+if (process.env.VERCEL_ENV === "production" && process.env.CC_AI_HOLD !== "1") {
+  const { createRequire } = await import("node:module");
+  const config = createRequire(import.meta.url)(
+    "@/lib/cc-operator-mail",
+  ).operatorMailConfig();
+  assert(config.configured, "Unconfigured operator mail");
+}
 assert.equal(e.coverage, "FULL");
 assert.match(e.evaluatedCommit, /^[a-f0-9]{40}$/);
 assert.match(e.digest, /^[a-f0-9]{64}$/);

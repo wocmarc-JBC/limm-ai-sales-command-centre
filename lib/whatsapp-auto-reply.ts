@@ -1,5 +1,6 @@
 import "server-only";
 import { enquiryRelease } from "@/lib/cc-ai-release";
+import { liveVisual } from "@/lib/cc-visual";
 import { planEnquiry, canReclassify, contextualGate, inferredBuyer } from "@/lib/cc-ai-planner";
 import { humanRequest } from "@/lib/cc-ai-contract";
 import { flagEnquiryForStaff } from "@/lib/data/cc-staff-review";
@@ -852,7 +853,13 @@ export async function handleWhatsAppInboundMessage(
     // Real message history and documented consent take priority over model output.
     if (planningInput.canAskFollowup) planningInput.canAskFollowup=await canAskFollowup(lead,replyPlanningMessages);
     logWhatsApp("cc_planning_started",{version:ai.version,ready:ai.ready});
-    const planned=await planEnquiry(planningInput);
+    const visualEvidence=await liveVisual(planningInput);
+    const planned=await planEnquiry({...planningInput,visualEvidence});
+    const latestVisual=visualEvidence.find(f=>f.providerId===replyTriggerProviderMessageId);
+    Object.assign(planned.decision.blackBoxTrace,{
+      attachmentChecks:visualEvidence.length, latestVisualKind:latestVisual?.kind||"none",
+      latestVisualStatus:latestVisual?.state||"not_inspected"
+    });
     decision=planned.decision;
     logWhatsApp("cc_planning_completed",{version:ai.version,move:decision.salesMove,send:decision.shouldReply});
     // Avoid overwriting an operator/role change or sending a superseded proposal.
@@ -917,7 +924,7 @@ export async function handleWhatsAppInboundMessage(
       action: handoffEmail.sent ? "whatsapp_handoff_email_sent" : "whatsapp_handoff_email_skipped",
       leadId: lead.id,
       summary: handoffEmail.sent
-        ? "WhatsApp lead handoff email sent to Marcus."
+        ? "The mail provider accepted the WhatsApp handoff alert. Inbox delivery is unconfirmed."
         : "WhatsApp lead handoff email was triggered but not sent.",
       metadata: {
         ...brainMetadata,

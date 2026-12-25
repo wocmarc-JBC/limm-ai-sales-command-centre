@@ -32,6 +32,8 @@ const securityHeaders = [
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  serverExternalPackages: ["@hyzyla/pdfium","sharp"],
+  outputFileTracingIncludes: { "/api/whatsapp/**": ["./lib/cc-pdf-worker.cjs","./node_modules/@hyzyla/pdfium/dist/pdfium.wasm","./node_modules/@hyzyla/pdfium/dist/index.cjs","./node_modules/@hyzyla/pdfium/package.json"] },
   typedRoutes: true,
   async headers() {
     return [{ source: "/(.*)", headers: securityHeaders }];

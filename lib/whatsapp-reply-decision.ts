@@ -61,6 +61,7 @@ export type WhatsAppReplySource =
   | "intentional_no_reply";
 
 export interface WhatsAppReplyDecisionInput {
+  visualEvidence?:import("./cc-visual").FileEvidence[];
   inboundMessageText: string;
   inboundMessageType: string;
   lead: Lead;

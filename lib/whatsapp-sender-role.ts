@@ -2,7 +2,7 @@ import type { Lead } from "@/lib/types";
 import type { NormalizedInboundContent } from "@/lib/whatsapp-intent-gate";
 
 export type SenderDesk = "supplier" | "job_subcon" | "review" | "client";
-export const SENDER_ROLE_VERSION = "sender-role-2026-12-20.1";
+export const SENDER_ROLE_VERSION = "sender-role-2026-12-25.1";
 
 function words(input: string) {
   return input.normalize("NFKC").toLowerCase()
@@ -32,14 +32,21 @@ const pitchingProducts = [
   /\bother suppliers\b.{0,135}\b(?:for us we|our side|we charge|we calculate)\b/,
   /(?:我们|我是|我司).{0,10}做(?:建材|石材|瓷砖|材料|五金|灯具)|(?:给您|给你们|给贵司).{0,6}(?:寄样品|发目录)/
 ];
+// A publisher invites companies to buy advertising. A homeowner can simply name the ad they saw.
 const pitchingBusiness = [
-  /\b(?:we|our company) (?:also )?(?:help (?:companies|businesses|contractors|clients|brands)|(?:offer|arrange|provide) (?:the |a )?(?:safety training|marketing|seo|lead generation)|help you (?:rank|get more leads))\b/,
+  /\b(?:invite (?:you|your company)|would (?:you|your company) like|interested in|participate in|taking up|talking up|we offer)\b.{0,95}\b(?:advertis(?:e|ement|ing)|ad space|sponsorship)\b.{0,70}\b(?:magazine|publication|newsletter|directory|packages)\b/,
+  /\b(?:we|i) (?:want to |can |would like to |will |speciali[sz]e in )?(?:promote|optimise|optimize|rank|boost) your (?:business|website|site|google ranking|brand)\b/,
+  /\b(?:how pro rating works|our pro rated (?:price|rates))\b.{0,120}\b(?:quartz|countertop|worktop|slab)\b.{0,80}\b(?:default|per foot|per ft|per metre)\b/,
+  /\b(?:our (?:company|team)|we) (?:can |also |are )?(?:provide|offer|speciali[sz]e in|deal in|dealing in) (?:the )?(?:equipment rental|rental of|machine rental)\b/,
+
+  /\b(?:we|our company) (?:also )?(?:help (?:companies|businesses|contractors|clients|brands)|(?:offer|arrange|provide) (?:the |a )?(?:safety training|marketing|seo|search engine marketing|search engine optimisation|lead generation)|help you (?:rank|get more leads))\b/,
   /\b(?:i|we) (?:checked|analysed|reviewed|took a look at) (?:your (?:site|website)|what (?:chatgpt|gemini))\b.{0,340}\b(?:searches|traffic|rank|ranking|seo|did not come up)\b/,
   /\b(?:you are invited|inviting you)\b.{0,90}\b(?:sale|storewide|promotion|showroom|trade event)\b/,
   /\b(?:our rates|our packages|our marketing services|helping our clients)\b.{0,130}\b(?:seo|traffic|agency|agencies|campaigns|website|rankings)\b/
 ];
+export const employment = /\b(?:i (?:want|would like|wish|need) to work (?:in )?(?:your company|your country|this country|singapore)|(?:i |im |i am )?(?:looking for|seeking|want|need|applying for) (?:to )?(?:(?:any kind of |any type of |any )(?:[a-z]+ ){0,2}|(?:a |an )?(?:full time |part time |construction |metal |carpenter |carpentry |tiler |tiling |welding |driver |helper |general worker )?)job(?! done| quoted| completed| installed| for my| for our)(?: opening| vacancy)?)\b/;
 const sellerRole = (s: string): SenderDesk | null => {
-  if (tradeOffer.test(s) || offersLabour.test(s) || lookingForCrew.test(s)) return "job_subcon";
+  if ((employment.test(s) && !requestsWork.test(s) && !ownSite.test(s)) || /\b(?:we|i) (?:provide|offer|do) (?:floor |wall |floor and wall )tiling\b/.test(s) || tradeOffer.test(s) || offersLabour.test(s) || lookingForCrew.test(s)) return "job_subcon";
   if (pitchingProducts.some(r => r.test(s)) || pitchingBusiness.some(r => r.test(s))) return "supplier";
   if (materialsOffer.test(s) && !needSupplier.test(s)) return "supplier";
   return null;
@@ -70,7 +77,7 @@ export function senderEvidence(content: NormalizedInboundContent, lead?: Lead | 
   if (!offer && /\b(?:we|i|im|were) (?:are |am )?(?:offering|providing) (?:my |our )?services\b/.test(current)) {
     offer = earlier.some(x => tradeTopic.test(x)) ? "job_subcon" : "supplier";
   }
-  if(!offer&&/\b(?:i want (?:to )?(?:any kind of |a )?.{0,20}job|find (?:a )?job|need manpower support|i want to work (?:in )?this country)\b/.test(current)&&!buyer)offer="job_subcon";
+
   const previousOffer = earlier.slice().reverse().find(x => sellerRole(x) && !buyerProvidesMaterials(x, false) && !ownSite.test(x) && !requestsWork.test(x));
   const previousBuyer = earlier.some(x => ownSite.test(x) || requestsWork.test(x) || buyerProvidesMaterials(x, false));
   const listOfTrades = /^(?:hi |hello |boss )*(?:(?:hacking|demolition|disposal|haulage|plumbing|tiling|painting|electrical|carpentry|renovation) (?:and )?){1,4}(?:hacking|demolition|disposal|haulage|plumbing|tiling|painting|electrical|carpentry|renovation)(?: works?| services?)?$/.test(current);

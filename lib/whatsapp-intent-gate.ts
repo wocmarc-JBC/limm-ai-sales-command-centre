@@ -1,4 +1,4 @@
-import { senderEvidence, SENDER_ROLE_VERSION, type SenderDesk } from "@/lib/whatsapp-sender-role";
+import { employment, senderEvidence, SENDER_ROLE_VERSION, type SenderDesk } from "@/lib/whatsapp-sender-role";
 import type { Lead, LeadMessage } from "@/lib/types";
 
 export const WHATSAPP_INTENT_GATE_VERSION = "v10.3.0-sender-role";
@@ -367,11 +367,12 @@ function classifyDeterministically(input: {
     if (lead.deskSection === "review") return { ...clarify("manual_review"),manualOverrideApplied:true };
     return { ...known(lead.deskSection),manualOverrideApplied:true };
   }
-  if (hasRecruitmentSignal(text) || /\b(?:looking for work|need a job|job openings?|vacancies|any vacancy|job seeker|job wanted)\b|找工|应聘|招工/.test(text))
+  if ((!role.buyer && employment.test(role.current)) || hasRecruitmentSignal(text) || /\b(?:looking for work|need a job|job openings?|vacancies|any vacancy|job seeker|job wanted)\b|找工|应聘|招工/.test(text))
     return result("recruitment_job_enquiry",0.98,"recruitment_or_job_language","job_subcon");
   if (isExistingClient(lead) && (hasExistingProjectSignal(text) || !hasExplicitNewProjectSignal(text)))
     return result("existing_client_project_message",0.98,"existing_project_record","client");
   if (role.offer && role.buyer) return clarify("mixed_buyer_and_seller_signals");
+  if (role.offer && role.offer === role.previousOffer) return known(role.offer);
   if (role.offer) return result("vendor_supplier_solicitation",0.99,
     role.offer==="job_subcon" ? "sender_offers_trade_work" : "sender_offers_materials_or_service",role.offer);
   if (hasPartnershipSignal(text) && !role.buyer)
@@ -389,6 +390,8 @@ function classifyDeterministically(input: {
   }
   if (role.buyer) return result("genuine_new_renovation_lead",0.98,"sender_requests_work","client");
   if (deskNonSales) return known(lead?.deskSection);
+  if (!role.previousBuyer && !hasActiveSalesConversationContext(lead) && /^(?:https?:\/\/\S+|www\.\S+)(?:\s+(?:https?:\/\/\S+|www\.\S+))*$/i.test(content.currentText.trim()))
+    return clarify("standalone_link_review");
   if (role.tradeAmbiguity && (!role.previousBuyer || /\b(?:looking for|seeking|any)\b/.test(role.current))) return clarify("unclear_direction_of_work");
   if (role.previousBuyer || hasActiveSalesConversationContext(lead))
     return result("genuine_new_renovation_lead",0.94,"confirmed_buyer_context","client");
@@ -430,6 +433,9 @@ export function classifyConversationIntent(input: {
     let suggestedReply = replyForIntent(classified.intent, normalizedContent.normalizedCurrentText);
     if (classified.intent === "unclear_intent" && chinese)
       suggestedReply = "您好，请问您是需要我们帮忙装修，还是想向我们提供材料或施工服务？";
+    if (classified.intent === "recruitment_job_enquiry")
+      suggestedReply = chinese ? "谢谢您联系 LIMM Works。求职信息已收到，目前还不能确认是否有合适的空缺。" :
+        "Thanks for contacting LIMM Works about work. We’ve received your enquiry, but we can’t confirm any vacancies here.";
     if (classified.intent === "vendor_supplier_solicitation") {
       if (classified.deskSection === "job_subcon")
         suggestedReply = chinese ? "谢谢您介绍施工服务，我们会保留您的联系方式，有合适的工程再联系您。" :
@@ -445,8 +451,8 @@ export function classifyConversationIntent(input: {
       conversationIntent: classified.intent,
       confidence: classified.confidence,
       reasonCodes: classified.reasonCodes,
-      autoReplyPolicy: contactOptOut ? "no_auto_reply" : policyForIntent(classified.intent),
-      suggestedReply: contactOptOut ? "" : suggestedReply,
+      autoReplyPolicy: contactOptOut || classified.reasonCodes.includes("standalone_link_review") ? "no_auto_reply" : policyForIntent(classified.intent),
+      suggestedReply: contactOptOut || classified.reasonCodes.includes("standalone_link_review") ? "" : suggestedReply,
       classifierVersion: WHATSAPP_INTENT_GATE_VERSION,
       ruleVersion: WHATSAPP_INTENT_GATE_RULE_VERSION,
       classificationLatencyMs: Math.max(0, performance.now() - startedAt),

@@ -48,6 +48,8 @@ const i = request(rows, {
   clientName: "SECRET_NAME",
   intakeProfile: { budgetExpectation: "SECRET_BUDGET" },
 });
+assert(!contextFor(i).facts.plan && contextFor(i).facts.attachments===0);
+i.visualEvidence=[{state:"inspected",kind:"floor_plan",providerId:file.providerMessageId}];
 const c = contextFor(i);
 assert(
   c.facts.plan &&
@@ -71,7 +73,7 @@ src.getDataMode = () => "Supabase Mode";
 assert(enquiryRelease().selected && !enquiryRelease().ready);
 process.env.OPENAI_WHATSAPP_REPLY_ENABLED = "true";
 process.env.OPENAI_API_KEY = "local-test-only";
-assert.equal(enquiryRelease().ready, proof.approved);
+assert.equal(enquiryRelease().ready, proof.approved && proof.version === require("@/lib/cc-ai-contract").CC_AI_VERSION);
 process.env.CC_AI_HOLD = "1";
 assert.equal(enquiryRelease().ready, false);
 delete process.env.CC_AI_HOLD;

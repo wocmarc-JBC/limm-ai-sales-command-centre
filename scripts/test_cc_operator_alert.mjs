@@ -69,3 +69,104 @@ assert.notEqual(keys[3], keys[0]);
 console.log(
   "PASS owner-only alerts, receipt validation, deduplication, refusal details and disabled route",
 );
+const admin = require("@/lib/data/supabase-admin");
+const { processWhatsAppHandoffEmail } = require("@/lib/handoff-email");
+let good = true,
+  reserve = true,
+  saved = null,
+  altered = false,
+  missingId = false,
+  calls = 0;
+admin.getSupabaseAdminClient = () => ({
+  async rpc(name, args) {
+    if (name.startsWith("reserve_human_handoff")) {
+      assert.equal(args.p_lead_id, "local");
+      return {
+        data: [
+          { reserved: reserve, event_id: missingId ? "" : "reservation-01" },
+        ],
+      };
+    }
+    assert.equal(name, "complete_human_handoff");
+    saved = {
+      lead_id: "local",
+      status: args.p_status,
+      provider: args.p_provider,
+      provider_message_id: args.p_provider_message_id,
+      error_code: args.p_error_code,
+    };
+    return { data: good };
+  },
+  from(table) {
+    assert.equal(table, "human_handoff_events");
+    return {
+      select() {
+        return this;
+      },
+      eq(k, v) {
+        assert.equal(v, k === "id" ? "reservation-01" : "local");
+        return this;
+      },
+      async single() {
+        return { data: altered ? { ...saved, lead_id: "other" } : saved };
+      },
+    };
+  },
+});
+delete process.env.HANDOFF_EMAIL_TO;
+globalThis.fetch = async (url, opts) => {
+  calls++;
+  const packet = JSON.parse(opts.body);
+  assert.equal(packet.to, "operator@example.test");
+  assert(!opts.body.includes("PRIVATE"));
+  assert.match(packet.text, /inbox\?lead=local/);
+  return Response.json(payload, { status });
+};
+const action = () =>
+  processWhatsAppHandoffEmail({
+    lead: { id: "local", clientName: "PRIVATE" },
+    phone: "PRIVATE",
+    latestMessage: "PRIVATE",
+    botReply: "PRIVATE",
+    traceId: "PRIVATE",
+    recentMessages: [],
+    decision: {
+      blackBoxTrace: { urgentTransfer: true },
+      intent: "call_request",
+      shouldReply: false,
+    },
+  });
+let result = await action();
+assert(
+  result.sent &&
+    result.pauseApplied &&
+    result.trace.handoffProviderAccepted &&
+    !result.trace.handoffDeliveryVerified,
+);
+assert.equal(saved.status, "sent");
+assert.equal(saved.provider_message_id, "provider-receipt");
+reserve = false;
+assert((await action()).cooldownApplied);
+assert.equal(calls, 1);
+reserve = true;
+missingId = true;
+await assert.rejects(action, /reservation/);
+assert.equal(calls, 1);
+missingId = false;
+status = 403;
+payload = {};
+assert(!(await action()).sent);
+assert.equal(saved.status, "delivery_failed");
+assert.equal(saved.error_code, "provider_error_403");
+good = false;
+await assert.rejects(action, /persist/);
+good = true;
+altered = true;
+await assert.rejects(action, /verified/);
+altered = false;
+process.env.HANDOFF_EMAIL_ENABLED = "false";
+assert(!(await action()).sent);
+assert.equal(saved.status, "disabled");
+console.log(
+  "PASS complete operator email path including failed writes, read-back, cooling down, privacy and holds",
+);
