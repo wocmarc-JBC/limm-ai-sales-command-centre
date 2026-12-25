@@ -4,7 +4,7 @@ import { validateWhatsAppAutoReply } from "./whatsapp-safety";
 import { applySemanticDuplicateGuard } from "./whatsapp-conversation-safety";
 import { isWithdrawal } from "./whatsapp-followup-consent";
 
-export const CC_AI_VERSION = "enquiry-v17.3";
+export const CC_AI_VERSION = "enquiry-v17.4";
 export const moves = [
   "answer",
   "ask",
@@ -265,6 +265,36 @@ export function issuesFor(p: Plan, i: Input, c: Context) {
     /(?:which|what|main) (?:main )?areas/i.test(text)
   )
     issues.push("broad_intake");
+  if (
+    /(?:wallpaper|display walls?|custom (?:frame|trim))/.test(
+      latest.toLowerCase(),
+    ) &&
+    /property type|type of property|flat,? condo|landed (?:house|home),? condo|hdb,? (?:or |a )?condo/i.test(
+      text,
+    )
+  )
+    issues.push("use_installation_evidence_not_property_type");
+  if (
+    /\b(?:micropiles?|piling|underpinning)\b/i.test(latest) &&
+    /(?:we|i) (?:can|will) (?:quote|provide|do|carry|take)|we (?:do|offer|speciali[sz]e)/i.test(
+      text,
+    )
+  )
+    issues.push("specialist_review_only");
+  if (
+    /\b(?:how much|what(?:.s| is) the (?:cost|price)|how (?:much )?do you charge)\b|多少钱/i.test(
+      latest,
+    ) &&
+    p.role === "buyer" &&
+    !/cost|quot|pric|rate|review|check|assess|报价|价|评估/i.test(text)
+  )
+    issues.push("address_price_without_figures");
+  if (
+    /(?:material|floor|wall|cabinet|item|room|renovation|project) (?:cost|price)(?:s| is| at| from)? (?:about |around |roughly |from )?\d|\b\d+(?:[,.]\d+)?\s*(?:sgd|k\b|dollars?\b)|\bsgd\s*\d|approval (?:is )?(?:guaranteed|confirmed)|no (?:permit|approval) (?:is )?(?:needed|required)/i.test(
+      text,
+    )
+  )
+    issues.push("unsupported_commitment");
   if (applySemanticDuplicateGuard(text, i.previousMessages).blocked)
     issues.push("repeat");
   return issues;

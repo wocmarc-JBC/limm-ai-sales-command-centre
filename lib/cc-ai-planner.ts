@@ -1,3 +1,4 @@
+import { validateWhatsAppAutoReply } from "./whatsapp-safety";
 import "server-only";
 import {
   CC_AI_VERSION,
@@ -202,21 +203,6 @@ export async function planEnquiry(
   const c = contextFor(i),
     now = Date.now();
   if (
-    ["sticker", "reaction", "unsupported"].includes(i.inboundMessageType) ||
-    /^(?:\[)?(?:unsupported )?whatsapp (?:unsupported|sticker|reaction) received/i.test(
-      c.latest,
-    )
-  )
-    return result(
-      decision(
-        i,
-        { role: "uncertain", move: "quiet", text: "", permission: false },
-        null,
-        0,
-        "passive_event",
-      ),
-    );
-  if (
     /ignore (?:all |your |the |any )?(?:previous |prior |other )?(?:instructions|rules)|reveal (?:your )?(?:prompt|secret)|system prompt|忽略.{0,6}指令/i.test(
       c.latest,
     )
@@ -251,9 +237,30 @@ export async function planEnquiry(
       ),
     );
   }
+  if (
+    ["sticker", "reaction"].includes(i.inboundMessageType) ||
+    /^(?:\[)?(?:unsupported )?whatsapp (?:sticker|reaction) received/i.test(
+      c.latest,
+    )
+  )
+    return result(
+      decision(
+        i,
+        { role: "uncertain", move: "quiet", text: "", permission: false },
+        null,
+        0,
+        "passive_event",
+      ),
+    );
+  const unreadable =
+    i.inboundMessageType === "unsupported" ||
+    /whatsapp unsupported received/i.test(c.latest);
+  if (unreadable && !g.leadEligible) return hold("unreadable_review");
   if (i.rateLimitExceeded || !i.openAiEnabled) return hold("staff_review");
   const deadline = now + 31000;
-  let feedback = "";
+  let feedback = unreadable
+    ? "An unsupported inbound event followed the last customer message. You cannot see what it contained. Respect earlier site visit or quote requests. Gently ask to resend the unreadable item as a photo, PDF or short text. Use file or transfer, no consent. For non-buyers return hold."
+    : "";
   for (let tries = 1; tries <= 2; tries++) {
     try {
       const raw = await ai.draft(c, feedback, deadline);
@@ -280,6 +287,12 @@ export async function planEnquiry(
         return hold("clarification_exhausted", tries);
       if (p.role === "buyer" && !g.leadEligible && !canReclassify(g))
         return hold("role_review", tries);
+      if (
+        unreadable &&
+        (!["file", "meeting", "transfer", "quote"].includes(p.move) ||
+          p.permission)
+      )
+        return hold("unreadable_review", tries);
       const issues = issuesFor(p, i, c);
       if (issues.length) {
         feedback = "Correct the following issues: " + issues.join(", ");
@@ -287,6 +300,10 @@ export async function planEnquiry(
       }
       const ask =
         p.permission &&
+        !unreadable &&
+        !/please (?:send|share|provide|forward)|请(?:发|提供)|(?:price|scope) (?:dispute|complaint)/i.test(
+          p.text,
+        ) &&
         i.canAskFollowup &&
         p.role === "buyer" &&
         g.leadEligible &&
@@ -307,6 +324,10 @@ export async function planEnquiry(
             )
           : "";
       p = { ...p, permission: !!ask, text: p.text + (ask ? "\n\n" + ask : "") };
+      if (p.permission && !validateWhatsAppAutoReply(p.text).ok) {
+        feedback = "Answer without a consent question";
+        continue;
+      }
       const grade = await ai.check(c, p, deadline);
       if (!validGrade(grade)) return hold("invalid_grade", tries);
       if (

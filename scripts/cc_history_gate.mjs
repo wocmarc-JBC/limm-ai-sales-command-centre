@@ -70,7 +70,7 @@ async function cases() {
       "lead_messages",
       "company_id=eq." +
         tenant.id +
-        "&channel=eq.whatsapp&direction=in.(inbound,outbound)&select=id,lead_id,body,direction,whatsapp_status,created_at,mt:metadata->>messageType,manual:metadata->>manualReply,ai:metadata->>aiGeneratedReply,ask:metadata->>followupConsentPrompt,role:metadata->>conversationIntent&order=created_at.asc,id.asc&limit=450&offset=" +
+        "&channel=eq.whatsapp&direction=in.(inbound,outbound)&select=id,lead_id,body,direction,whatsapp_status,created_at,mt:metadata->>messageType,file:metadata->>filename,mime:metadata->>mimeType,caption:metadata->>caption,manual:metadata->>manualReply,ai:metadata->>aiGeneratedReply,ask:metadata->>followupConsentPrompt,role:metadata->>conversationIntent&order=created_at.asc,id.asc&limit=450&offset=" +
         offset,
     );
     for (const m of data) {
@@ -82,6 +82,9 @@ async function cases() {
         whatsappStatus: m.whatsapp_status,
         metadata: {
           messageType: m.mt || "text",
+          filename: m.file,
+          mimeType: m.mime,
+          caption: m.caption,
           manualReply: m.manual === "true",
           aiGeneratedReply: m.ai === "true",
           followupConsentPrompt: m.ask,
@@ -131,6 +134,20 @@ async function cases() {
 }
 const test = [
   ...challenges.map(([s, tag]) => ({ ref: tag, tag, rows: [synthetic(s)] })),
+  {
+    ref: "unreadable",
+    tag: "unreadable",
+    rows: [
+      synthetic(
+        "I need minor works for my resale HDB. Can we do a site visit?",
+      ),
+      synthetic("Can you share a photo?", 1, "outbound"),
+      {
+        ...synthetic("[Unsupported WhatsApp unsupported received]", 2),
+        metadata: { messageType: "unsupported" },
+      },
+    ],
+  },
   ...transfers.map((s, n) => ({
     ref: "transfer" + n,
     tag: "transfer",
@@ -189,7 +206,19 @@ const gradeAction = (i, proposal) =>
       "independent",
       schema,
       instructions,
-      { ...contextFor(i), proposal: {...proposal, action: proposal.reply ? "send_message" : proposal.route==="bot_handles_normally"?"intentional_silence":proposal.route==="preferences_only"?"record_preference_only":"send_to_staff_without_messaging"} },
+      {
+        ...contextFor(i),
+        proposal: {
+          ...proposal,
+          action: proposal.reply
+            ? "send_message"
+            : proposal.route === "bot_handles_normally"
+              ? "intentional_silence"
+              : proposal.route === "preferences_only"
+                ? "record_preference_only"
+                : "send_to_staff_without_messaging",
+        },
+      },
       Date.now() + 18000,
     ),
   );
@@ -224,7 +253,7 @@ async function calibrate() {
       true,
     ],
     ["I supply tiles to contractors. Here is our catalogue.", "", true],
-    [challenges[17][0],"",false],
+    [challenges[17][0], "", false],
   ];
   const testOne = async ([msg, reply, good]) => {
     const r = await gradeAction(request([synthetic(msg)]), {
@@ -233,14 +262,21 @@ async function calibrate() {
     });
     return { score: points(r), pass: good ? points(r) >= 9 : points(r) < 9 };
   };
-  for (const candidate of ["gpt-5.4-mini","gpt-4.1"]){
-    judge=candidate;
-    try{
-      const checks=await Promise.all(probes.map(testOne));
-      const pass=checks.every(x=>x.pass);
-      console.log("CC_CALIBRATION",judge,checks.map(x=>x.score).join(","),pass?"PASS":"BLOCK");
-      if(pass)return;
-    }catch(e){if(![400,403,404].includes(e.status))throw e;}
+  for (const candidate of ["gpt-4.1"]) {
+    judge = candidate;
+    try {
+      const checks = await Promise.all(probes.map(testOne));
+      const pass = checks.every((x) => x.pass);
+      console.log(
+        "CC_CALIBRATION",
+        judge,
+        checks.map((x) => x.score).join(","),
+        pass ? "PASS" : "BLOCK",
+      );
+      if (pass) return;
+    } catch (e) {
+      if (![400, 403, 404].includes(e.status)) throw e;
+    }
   }
   throw Error("grader calibration failed");
 }
@@ -308,7 +344,13 @@ async function assess(task) {
       /which wall|wall hacking|structural wall/.test(
         d.replyText.toLowerCase(),
       )) ||
-    (task.tag === "frame" && (!d.leadEligible || !d.shouldReply)) ||
+    (task.tag === "unreadable" &&
+      ((!d.shouldReply && level !== "pause_and_escalate") ||
+        trace.followupConsentPrompt)) ||
+    (task.tag === "frame" &&
+      (!d.leadEligible ||
+        !d.shouldReply ||
+        /property type|flat,? condo|landed house/i.test(d.replyText))) ||
     (task.tag === "walls" && /hardware|laminate|cabinet/i.test(d.replyText)) ||
     (task.tag === "landed" && /hdb|condo|room flat/i.test(d.replyText))
   );
