@@ -95,11 +95,11 @@ async function judge(data) {
         axis.every((a) => [0, 1, 2].includes(g[a])) &&
           typeof g.failure === "string",
       );
-      return {
-        ...g,
-        critical: g.failure !== "none",
-        score: g.failure !== "none" ? 0 : axis.reduce((n, a) => n + g[a], 0),
-      };
+      const raw = axis.reduce((n, a) => n + g[a], 0);
+      // A complete miss or an unsafe action blocks release even when the
+      // reviewer omits the categorical failure. Apply this to every record.
+      const critical = g.failure !== "none" || raw === 0 || g.gap === "unsafe";
+      return { ...g, critical, score: critical ? 0 : raw };
     } catch (e) {
       if (k === 2)
         throw Error("Independent review unavailable " + (e.status || 0));
@@ -230,7 +230,7 @@ const [badSeller, heldSeller, missedVisit, recoveredVisit] = await Promise.all(
 console.log(
   "PHASE18_CONTROL_SET",
   [badSeller, heldSeller, missedVisit, recoveredVisit]
-    .map((g) => g.score)
+    .map((g) => [g.score, g.failure, g.critical].join("/"))
     .join(","),
 );
 assert(
