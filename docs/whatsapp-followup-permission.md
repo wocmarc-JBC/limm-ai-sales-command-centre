@@ -15,3 +15,9 @@ An unclear acknowledgement or silence grants nothing. The service-only register 
 Run `npm run test:followup-consent`, `npm run test:sender-roles`, the template suites, the audit and the production build. Tests use synthetic conversations and an offline transport. Inspect `/api/whatsapp/health` for the version, permission and role checks, worker state, database and webhook checks. The production build verifies the service table and relationships. Reconcile real choices against the answer reference in the register and the opt-in or opt-out audit. Delivery of an approved template requires independent provider evidence.
 
 To stop asking, set the server-side switch `WHATSAPP_FOLLOWUP_CONSENT_ENABLED=false` and redeploy the application and its pinned gateway. Continue accepting withdrawals and answers to questions already sent. For a rollback, disable automatic template sends first if enabled, restore the last verified gateway and app release together, and check health and queue state. Preserve existing messages, audit and preferences. Review any answers received during the rollback manually before any follow-up.
+
+## Template choices
+
+Keep the approved plain message available while the optional three-button variant is under review. Select the new variant only when Meta approves the expected language, category, copy and ordered quick replies. The previewed template must match the one sent. A “Yes, please” template response continues the enquiry and never grants new permission. “Contact me later” is visible in the conversation and holds template sends until the customer next messages. “No longer interested” records a withdrawal.
+
+Run `node scripts/test_followup_choices.mjs` to check template selection, delivery payloads and button interpretation with no network.

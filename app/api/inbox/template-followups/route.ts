@@ -1,4 +1,5 @@
-import { isWithdrawal } from "@/lib/whatsapp-followup-consent";
+import { CHOICE_TEMPLATE } from "@/lib/whatsapp-followup-options";
+import { isWithdrawal, isDeferred } from "@/lib/whatsapp-followup-consent";
 import { createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { requirePermission } from "@/lib/auth/session";
@@ -71,6 +72,14 @@ async function hasOptOutSinceConsent(input: NonNullable<Awaited<ReturnType<typeo
   return (data ?? []).some((message) => OPT_OUT_PATTERN.test(String(message.body ?? "")) || isWithdrawal(String(message.body ?? "")));
 }
 
+async function deferred(input: NonNullable<Awaited<ReturnType<typeof getLeadContext>>>) {
+  const {data,error}=await input.admin.from("lead_messages").select("body")
+    .eq("company_id",input.companyId).eq("lead_id",input.lead.id)
+    .eq("channel","whatsapp").eq("direction","inbound").order("created_at",{ascending:false}).limit(1);
+  if(error || !data) throw new Error("followup_timing_unverified");
+  return isDeferred(data[0]?.body??"");
+}
+
 async function hasInternalBlock(input: NonNullable<Awaited<ReturnType<typeof getLeadContext>>>) {
   const digits = normalizeWhatsAppPhone(input.lead.phone);
   const clause = "lead_id.eq." + input.lead.id + ",normalized_phone.eq." + digits;
@@ -138,7 +147,8 @@ export async function GET(request: NextRequest) {
       leadId,
       leadName: context.lead.clientName,
       template,
-      templateName: FOLLOWUP_TEMPLATE_NAME,
+      deferred: await deferred(context),
+      templateName: template?.name ?? FOLLOWUP_TEMPLATE_NAME,
       templateLanguage: FOLLOWUP_TEMPLATE_LANGUAGE,
       suggestedText: FOLLOWUP_TEMPLATE_BODY,
       consent: consent ? {
@@ -165,16 +175,18 @@ export async function POST(request: NextRequest) {
   if (!payload || typeof payload !== "object") return errorResponse(400, "invalid_json", "Request body is invalid.");
   const action = shortText(payload.action, 40);
 
-  if (action === "submit_template") {
+  if (action === "submit_template" || action === "submit_choices") {
+    const withButtons=action==="submit_choices";
+    const name=withButtons ? CHOICE_TEMPLATE : FOLLOWUP_TEMPLATE_NAME;
     if (!["boss", "admin"].includes(operator.role)) return errorResponse(403, "permission_denied", "Only a boss or administrator can submit Meta templates.");
     if (isQaE2EMode()) return errorResponse(409, "qa_no_external_sends", "QA mode cannot submit a template.");
     try {
-      const result = await submitMetaFollowupTemplate();
+      const result = await submitMetaFollowupTemplate(withButtons);
       await createAuditLog({
         actorName: operator.fullName, actorEmail: operator.email, actorId: operator.id,
-        action: "whatsapp_followup_meta_template_submitted", entityType: "whatsapp_template", entityId: FOLLOWUP_TEMPLATE_NAME,
+        action: "whatsapp_followup_meta_template_submitted", entityType: "whatsapp_template", entityId: name,
         summary: "Submitted approved-template request or confirmed existing Meta template. Approval is not assumed.",
-        metadata: { templateName: FOLLOWUP_TEMPLATE_NAME, category: FOLLOWUP_TEMPLATE_CATEGORY, resultStatus: result.status }
+        metadata: { templateName: name, category: FOLLOWUP_TEMPLATE_CATEGORY, resultStatus: result.status }
       });
       return NextResponse.json({ ok: true, result, approved: result.status === "APPROVED" });
     } catch (error) {
@@ -254,7 +266,8 @@ export async function POST(request: NextRequest) {
   }
   if (!template?.approved) return errorResponse(409, "template_not_approved", "The LIMM Works follow-up template is not approved by Meta.");
 
-  const bodyHash = createHash("sha256").update(FOLLOWUP_TEMPLATE_BODY).digest("hex");
+  if ((payload.templateName ?? FOLLOWUP_TEMPLATE_NAME)!==template.name) return errorResponse(409,"template_changed","The approved template changed. Review the updated text before sending.");
+  const bodyHash = createHash("sha256").update(template.body).digest("hex");
   const { error: reservationError } = await context.admin.from("whatsapp_desk_send_requests").insert({
     idempotency_key: clientRequestId,
     operator_id: operator.id,
@@ -273,17 +286,17 @@ export async function POST(request: NextRequest) {
     intent: "Send a documented-opt-in, Meta-approved renovation follow-up template.",
     expectedPostcondition: { whatsappStatus: ["sent", "delivered", "read"], providerMessageId: "matching webhook" },
     actorType: operator.role, actorName: operator.fullName,
-    metadata: { sourceAction: "inbox_marketing_template_followup", clientRequestId, templateName: FOLLOWUP_TEMPLATE_NAME }
+    metadata: { sourceAction: "inbox_marketing_template_followup", clientRequestId, templateName: template.name }
   }).catch(() => null);
 
   let providerMessageId = "";
   try {
     const finalConsent=await getConsent(context);
-    if (finalConsent?.status!=="OPTED_IN" || finalConsent.consented_at!==consent.consented_at ||
+    if (await deferred(context) || finalConsent?.status!=="OPTED_IN" || finalConsent.consented_at!==consent.consented_at ||
         await hasOptOutSinceConsent(context,String(finalConsent.consented_at))) {
       throw new Error("permission_changed_before_send");
     }
-    const sent = await sendMetaApprovedFollowup(context.lead.phone);
+    const sent = await sendMetaApprovedFollowup(context.lead.phone,template);
     providerMessageId = sent.providerMessageId;
     await context.admin.from("whatsapp_desk_send_requests").update({
       status: "unknown", provider_message_id: providerMessageId, completed_at: new Date().toISOString(), updated_at: new Date().toISOString()
@@ -300,7 +313,7 @@ export async function POST(request: NextRequest) {
       actorName: operator.fullName, actorEmail: operator.email, actorId: operator.id,
       action: "whatsapp_followup_template_failed", entityType: "lead", entityId: leadId,
       summary: "Meta template send failed; no successful delivery claimed.",
-      metadata: { templateName: FOLLOWUP_TEMPLATE_NAME, clientRequestId }
+      metadata: { templateName: template.name, clientRequestId }
     }).catch(() => null);
     return errorResponse(502, "provider_failed", safeProviderMessage(error));
   }
@@ -311,7 +324,7 @@ export async function POST(request: NextRequest) {
       providerMessageId, safeToSend: true, whatsappStatus: "accepted",
       metadata: {
         manualReply: true, manualTakeover: true, templateSend: true,
-        templateName: FOLLOWUP_TEMPLATE_NAME, templateLanguage: FOLLOWUP_TEMPLATE_LANGUAGE,
+        templateName: template.name, templateLanguage: FOLLOWUP_TEMPLATE_LANGUAGE,
         templateCategory: FOLLOWUP_TEMPLATE_CATEGORY,
         clientTempId: clientRequestId, metaMessageId: providerMessageId,
         completionReceiptId: receipt?.receiptId || "", completionStatus: "pending"
@@ -325,7 +338,7 @@ export async function POST(request: NextRequest) {
       actorName: operator.fullName, actorEmail: operator.email, actorId: operator.id,
       action: "whatsapp_followup_template_provider_accepted", entityType: "lead", entityId: leadId,
       summary: "Meta accepted a marketing follow-up template; final delivery remains pending webhook.",
-      metadata: { templateName: FOLLOWUP_TEMPLATE_NAME, clientRequestId, providerMessageIdPresent: true }
+      metadata: { templateName: template.name, clientRequestId, providerMessageIdPresent: true }
     }).catch(() => null);
     return NextResponse.json({
       ok: true, leadId, messageId: saved.id, providerMessageId, whatsappStatus: "accepted",

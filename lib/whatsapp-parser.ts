@@ -1,4 +1,6 @@
+import { OPTIONS } from "./whatsapp-followup-options";
 export type ParsedWhatsAppMessage = {
+  followupChoice?: string;
   senderPhone: string;
   providerMessageId: string;
   timestamp: string | null;
@@ -54,14 +56,20 @@ export function parseWhatsAppInbound(payload: any): ParsedWhatsAppMessage[] {
         const filename = String(media?.filename ?? "").trim();
         const mimeType = String(media?.mime_type ?? "").trim();
         const mediaId = String(media?.id ?? "").trim();
-        const text = type === "text" ? String(message?.text?.body ?? "").trim() : caption;
+        // Only convert exact buttons on our own follow-up template. An unrelated
+        // business button is never a positive consent response.
+        const choice = type==="button" && message?.context?.id
+          ? OPTIONS.find(b=>b.payload===message?.button?.payload && b.text===message?.button?.text)
+          : undefined;
+        const text = choice?.text ?? (type === "text" ? String(message?.text?.body ?? "").trim() : caption);
         const contact = contacts.find((item: any) => String(item?.wa_id ?? "") === senderPhone) ?? contacts[0] ?? {};
         parsed.push({
           senderPhone,
           providerMessageId,
           timestamp: parseProviderTimestamp(message?.timestamp),
           text,
-          type,
+          type: choice ? "text" : type,
+          ...(choice ? {followupChoice:choice.payload} : {}),
           caption,
           filename,
           mimeType,

@@ -1,6 +1,6 @@
 import "server-only";
 import { canAskFollowup, recordPreference, reconcilePreference } from "@/lib/data/whatsapp-consent-repository";
-import { CONSENT_VERSION, preferenceTurn, availableInHistory, consentAskingEnabled } from "@/lib/whatsapp-followup-consent";
+import { CONSENT_VERSION, preferenceTurn, availableInHistory, consentAskingEnabled, isDeferred } from "@/lib/whatsapp-followup-consent";
 
 import {
   getWhatsAppSendPayloadSummary,
@@ -292,7 +292,7 @@ export async function handleWhatsAppInboundMessage(
   }
   logWhatsApp("whatsapp_dedupe_checked", { providerMessageId, duplicate: Boolean(duplicate) });
   if (duplicate) {
-    if (duplicate.direction==="inbound" && duplicate.metadata?.consentCaptureVersion===CONSENT_VERSION) {
+    if (duplicate.direction==="inbound" && typeof duplicate.metadata?.consentCaptureVersion==="string") {
       await reconcilePreference(duplicate);
     }
     return {
@@ -351,6 +351,7 @@ export async function handleWhatsAppInboundMessage(
         isVoiceMessage: message.isVoiceMessage,
         businessPhoneNumberId: message.businessPhoneNumberId,
         consentCaptureVersion: CONSENT_VERSION,
+        ...(message.followupChoice ? {followupChoice: message.followupChoice} : {}),
         ...(message.quotedProviderMessageId ? {quotedProviderMessageId: message.quotedProviderMessageId} : {}),
         ...(message.forwarded ? {forwarded: true} : {}),
         providerMessageId,
@@ -408,6 +409,12 @@ export async function handleWhatsAppInboundMessage(
   });
   if (await recordPreference(savedInboundMessage,recentMessages)) return preferenceOnly(lead.id);
 
+  if (isDeferred(inboundBody)) {
+    await auditWhatsApp({action:"whatsapp_followup_deferred",leadId:lead.id,
+      summary:"Customer requested later contact. Template follow-ups are held until the next customer message.",
+      metadata:{messageId:savedInboundMessage.id}});
+    return preferenceOnly(lead.id);
+  }
   let intentGate = classifyConversationIntent({
     currentMessageText: inboundBody,
     currentMessageType: message.type,
@@ -705,7 +712,7 @@ export async function handleWhatsAppInboundMessage(
     const latestPlanningInboundIdentity = latestPlanningInbound?.providerMessageId || latestPlanningInbound?.id || "";
     const currentInboundIdentity = providerMessageId || savedInboundMessage.id;
     if (latestPlanningInbound && latestPlanningInboundIdentity !== currentInboundIdentity) {
-      if (preferenceTurn(latestPlanningInbound,recentMessages)) return preferenceOnly(lead.id);
+      if (isDeferred(latestPlanningInbound.body) || preferenceTurn(latestPlanningInbound,recentMessages)) return preferenceOnly(lead.id);
       const latestLeadControl = await getWhatsAppLeadControlState(lead.id);
       if (!latestLeadControl) throw new Error("Lead control state unavailable while consolidating the inbound WhatsApp burst.");
       lead = applyLeadControlState(lead, latestLeadControl);

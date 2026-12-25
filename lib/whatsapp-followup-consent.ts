@@ -1,6 +1,6 @@
 import type { Lead, LeadMessage } from "@/lib/types";
 
-export const CONSENT_VERSION = "limm-enquiry-20261225.1";
+export const CONSENT_VERSION = "limm-enquiry-20261225.2";
 export const ASK_EN = "Can LIMM Works follow up here on WhatsApp about your renovation and quote? You can reply STOP anytime.";
 export const ASK_ZH = "LIMM Works 可以通过 WhatsApp 跟进您的装修咨询和报价吗？您可以随时回复 STOP。";
 export const consentAskingEnabled = () => process.env.WHATSAPP_FOLLOWUP_CONSENT_ENABLED !== "false";
@@ -12,6 +12,10 @@ function clean(body: string) {
 
 // A withdrawal has priority even if the client has since been handed to staff.
 // Keep the bare STOP command distinct from project talk like "stop work".
+export function isDeferred(body:string) {
+  return /^(?:please )?(?:contact|message|whatsapp) me later$/.test(clean(body));
+}
+
 export function isWithdrawal(body: string) {
   const t = clean(body);
   return /^(?:please |pls )?(?:stop|opt[ -]?out|unsubscribe|cancel follow[ -]?ups?|no more messages|no (?:more )?follow[ -]?ups?|no longer interested|not interested|leave me alone|no more whatsapp messages)(?:[, ]+(?:please|pls|thanks|thank you|now))?[?]*$/.test(t)
@@ -63,7 +67,7 @@ export function preferenceTurn(answer: LeadMessage, history: LeadMessage[]): Tur
       answer.providerMessageId.startsWith("missing-provider-id-") || answer.whatsappStatus!=="received") return null;
   if (meta?.forwarded === true) return null;
   if (isWithdrawal(answer.body)) return {status:"OPTED_OUT",answer};
-  if (meta?.messageType!=="text") return null;
+  if (meta?.messageType!=="text" || meta.followupChoice) return null;
   const text=clean(answer.body);
   if (!yes.test(text) && !no.test(text) && !ambiguous.test(text)) return null;
   const rows=history.filter(m => m.channel==="whatsapp" && m.leadId===answer.leadId)
@@ -75,7 +79,7 @@ export function preferenceTurn(answer: LeadMessage, history: LeadMessage[]): Tur
       (!meta.quotedProviderMessageId || meta.quotedProviderMessageId===prompt.providerMessageId))
     return {status:"OPTED_OUT",answer,prompt};
   if (index<0 || !prompt || !prompted(prompt) || !prompt.safeToSend || !prompt.providerMessageId ||
-      prompt.metadata?.followupConsentPrompt!==CONSENT_VERSION || prompt.metadata.aiGeneratedReply!==true ||
+      !["limm-enquiry-20261225.1",CONSENT_VERSION].includes(String(prompt.metadata?.followupConsentPrompt)) || prompt.metadata.aiGeneratedReply!==true ||
       ![ASK_EN,ASK_ZH].some(q=>prompt.body.endsWith(q)) || (prompt.body.match(/[?？]/g)??[]).length!==1 ||
       !["accepted","sent","delivered","read"].includes(prompt.whatsappStatus??"") ||
       (meta.quotedProviderMessageId && meta.quotedProviderMessageId!==prompt.providerMessageId) ||

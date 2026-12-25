@@ -7,12 +7,13 @@ type TemplateStatus = {
   ok: boolean;
   leadId: string;
   leadName: string;
-  template: null | { name: string; language: string; status: string; body: string; approved: boolean; category: string };
+  template: null | { name: string; language: string; status: string; body: string; approved: boolean; category: string; choiceStatus?: string; buttons?: string[] };
   templateName: string;
   templateLanguage: string;
   suggestedText: string;
   consent: null | { status: string; source: string; consentedAt: string; updatedAt: string };
   eligible: boolean;
+  deferred?: boolean;
   metaError: string;
   autoFollowupsEnabled: boolean;
 };
@@ -57,7 +58,7 @@ export function ApprovedTemplateFollowupPanel({ leadId }: { leadId: string }) {
     void refresh();
   }, [leadId, refresh]);
 
-  async function submit(action: "record_consent" | "revoke_consent" | "send" | "submit_template") {
+  async function submit(action: "record_consent" | "revoke_consent" | "send" | "submit_template" | "submit_choices") {
     if (busy) return;
     setBusy(true);
     setNotice("");
@@ -68,7 +69,7 @@ export function ApprovedTemplateFollowupPanel({ leadId }: { leadId: string }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action, leadId,
-          ...(action === "send" ? { clientRequestId } : {}),
+          ...(action === "send" ? { clientRequestId, templateName: status?.template?.name } : {}),
           ...(action === "record_consent" || action === "revoke_consent"
             ? { source: consentSource, evidence, consentedAt } : {})
         })
@@ -79,7 +80,7 @@ export function ApprovedTemplateFollowupPanel({ leadId }: { leadId: string }) {
       } else if (action === "send") {
         setNotice("Meta accepted the approved follow-up template. Delivery is pending WhatsApp webhook confirmation.");
         setClientRequestId(newRequestId());
-      } else if (action === "submit_template") {
+      } else if (action === "submit_template" || action === "submit_choices") {
         setNotice(data.approved
           ? "Meta template is already approved."
           : "Template submitted or found. Await Meta's approval before sending.");
@@ -128,6 +129,21 @@ export function ApprovedTemplateFollowupPanel({ leadId }: { leadId: string }) {
             <blockquote className="rounded-xl border border-command-line bg-command-bg p-4 text-sm leading-6">
               {status?.template?.body || status?.suggestedText || "Renovation enquiry follow-up"}
             </blockquote>
+            {status?.template?.buttons?.length ? (
+              <ul className="flex flex-wrap gap-2" aria-label="Customer quick replies">
+                {status.template.buttons.map(label=><li className="rounded-full border border-command-line px-3 py-1 text-sm" key={label}>{label}</li>)}
+              </ul>
+            ) : status?.template?.choiceStatus === "NOT_SUBMITTED" ? (
+              <div className="space-y-2">
+                <p className="text-sm text-command-muted">The optional quick replies are “Yes, please”, “Contact me later” and “No longer interested”. The current template stays available during review.</p>
+                <button disabled={busy} type="button" onClick={()=>void submit("submit_choices")}
+                  className="rounded-xl border border-command-gold px-4 py-2 text-sm font-semibold text-command-gold disabled:opacity-50">
+                  Submit quick replies for Meta review
+                </button>
+              </div>
+            ) : status?.template?.choiceStatus ? (
+              <p className="text-sm text-command-muted">Quick reply template · {status.template.choiceStatus}</p>
+            ) : null}
             {status?.metaError ? <p role="alert" className="text-sm text-command-amber">{status.metaError}</p> : null}
             {!status?.template?.approved ? (
               <button disabled={busy} onClick={() => void submit("submit_template")} type="button"
@@ -187,8 +203,9 @@ export function ApprovedTemplateFollowupPanel({ leadId }: { leadId: string }) {
               Only the template approved by Meta can be sent. Provider acceptance is not proof of delivery.
               The same request ID cannot be sent twice.
             </p>
+            {status?.deferred && <p className="text-sm text-command-amber">The client asked for later contact. Template sends are on hold until their next message.</p>}
             <button
-              disabled={busy || !status?.eligible || !status?.template?.approved || status?.consent?.status !== "OPTED_IN" || !clientRequestId}
+              disabled={busy || status?.deferred || !status?.eligible || !status?.template?.approved || status?.consent?.status !== "OPTED_IN" || !clientRequestId}
               onClick={() => void submit("send")} type="button"
               className="rounded-xl bg-command-gold px-5 py-3 text-sm font-semibold text-black disabled:cursor-not-allowed disabled:opacity-40">
               {busy ? "Processing..." : "Send Meta-approved follow-up"}

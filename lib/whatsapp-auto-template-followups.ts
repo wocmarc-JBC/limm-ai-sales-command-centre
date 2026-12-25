@@ -1,4 +1,4 @@
-import { isWithdrawal } from "@/lib/whatsapp-followup-consent";
+import { isWithdrawal, isDeferred } from "@/lib/whatsapp-followup-consent";
 import "server-only";
 
 import { mapLeadMessageRow, mapLeadRow } from "@/lib/data/mappers";
@@ -12,7 +12,6 @@ import {
   FOLLOWUP_TEMPLATE_BODY,
   FOLLOWUP_TEMPLATE_CATEGORY,
   FOLLOWUP_TEMPLATE_LANGUAGE,
-  FOLLOWUP_TEMPLATE_NAME,
   getMetaFollowupTemplate,
   sendMetaApprovedFollowup
 } from "@/lib/whatsapp-approved-template-followups";
@@ -82,7 +81,7 @@ export function verifiedFollowupBuyer(lead: Record<string, unknown>, rows?: Reco
   if (!eligibleLead(lead) || !rows?.length || rows.some(row => row.lead_id !== lead.id)) return false;
   const messages = rows.map(mapLeadMessageRow);
   const latest = messages[0];
-  if (!latest.providerTimestamp) return false;
+  if (!latest.providerTimestamp || isDeferred(latest.body) || isWithdrawal(latest.body)) return false;
   const decision = classifyConversationIntent({
     currentMessageText: latest.body,
     currentMessageType: String(latest.metadata?.messageType ?? "text"),
@@ -188,7 +187,7 @@ export async function runAutomaticApprovedTemplateFollowups(): Promise<AutoFollo
       try {
         // Reconfirm Meta approval immediately before the one irreversible provider send.
         const currentTemplate = await getMetaFollowupTemplate();
-        if (!currentTemplate?.approved) {
+        if (!currentTemplate?.approved || currentTemplate.name!==template.name) {
           await admin.from("whatsapp_auto_template_attempts").update({
             status: "blocked", reason_code: "template_no_longer_approved",
             completed_at: new Date().toISOString(), updated_at: new Date().toISOString()
@@ -228,10 +227,10 @@ export async function runAutomaticApprovedTemplateFollowups(): Promise<AutoFollo
           intent: "Send one opted-in, Meta-approved renovation follow-up after the 24-hour reply window.",
           expectedPostcondition: { whatsappStatus: ["sent", "delivered", "read"], providerMessageId: "matching webhook" },
           actorType: "system", actorName: "CC Approved Template Scheduler",
-          metadata: { sourceAction: "auto_whatsapp_template_followup", attemptId, templateName: FOLLOWUP_TEMPLATE_NAME }
+          metadata: { sourceAction: "auto_whatsapp_template_followup", attemptId, templateName: currentTemplate.name }
         });
 
-        const accepted = await sendMetaApprovedFollowup(phone);
+        const accepted = await sendMetaApprovedFollowup(phone,currentTemplate);
         await admin.from("whatsapp_auto_template_attempts").update({
           status: "accepted", provider_message_id: accepted.providerMessageId,
           completed_at: new Date().toISOString(), updated_at: new Date().toISOString()
@@ -244,7 +243,7 @@ export async function runAutomaticApprovedTemplateFollowups(): Promise<AutoFollo
           safeToSend: true, whatsappStatus: "accepted",
           metadata: {
             templateSend: true, automaticTemplateFollowup: true,
-            templateName: FOLLOWUP_TEMPLATE_NAME,
+            templateName: currentTemplate.name,
             templateLanguage: FOLLOWUP_TEMPLATE_LANGUAGE,
             templateCategory: FOLLOWUP_TEMPLATE_CATEGORY,
             autoTemplateAttemptId: attemptId, metaMessageId: accepted.providerMessageId,
@@ -255,7 +254,7 @@ export async function runAutomaticApprovedTemplateFollowups(): Promise<AutoFollo
           actorType: "system", actorName: "CC Approved Template Scheduler",
           action: "whatsapp_auto_template_provider_accepted", entityType: "lead", entityId: leadId,
           summary: "Meta accepted one consented, approved follow-up template; delivery remains pending webhook.",
-          metadata: { attemptId, templateName: FOLLOWUP_TEMPLATE_NAME }
+          metadata: { attemptId, templateName: currentTemplate.name }
         }).catch(() => null);
       } catch {
         // Never automatically retry after an ambiguous Graph request. An unknown
