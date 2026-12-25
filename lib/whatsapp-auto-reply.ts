@@ -1,4 +1,8 @@
 import "server-only";
+import { enquiryRelease } from "@/lib/cc-ai-release";
+import { planEnquiry, canReclassify, contextualGate, inferredBuyer } from "@/lib/cc-ai-planner";
+import { humanRequest } from "@/lib/cc-ai-contract";
+import { flagEnquiryForStaff } from "@/lib/data/cc-staff-review";
 import { canAskFollowup, recordPreference, reconcilePreference } from "@/lib/data/whatsapp-consent-repository";
 import { CONSENT_VERSION, preferenceTurn, availableInHistory, consentAskingEnabled, isDeferred } from "@/lib/whatsapp-followup-consent";
 
@@ -260,6 +264,7 @@ export async function handleWhatsAppInboundMessage(
   adapter: WhatsAppAdapter = new WhatsAppCloudApiAdapter()
 ): Promise<WhatsAppInboundHandleResult> {
   const runtime = getWhatsAppRuntime();
+  const ai = enquiryRelease();
   const providerMessageId = message.providerMessageId || `missing-provider-id-${Date.now()}`;
   const senderPhone = normalizeWhatsAppPhone(message.senderPhone);
 
@@ -346,6 +351,12 @@ export async function handleWhatsAppInboundMessage(
         messageType: message.type,
         caption: message.caption,
         filename: message.filename,
+        // Preserve the original filename. Only a document explicitly labelled
+        // as a floor plan supplies receipt evidence. The contents are unread.
+        ...(ai.selected && message.type==="document" &&
+          /(?:^|[^a-z])floor[-_ ]+plan(?:[^a-z]|$)/i.test(message.filename||"") &&
+          !/(?:sample|example|no[-_ ]|not[-_ ])/i.test(message.filename||"")
+          ? {fileCategory:"floor_plan"} : {}),
         mimeType: message.mimeType,
         mediaId: message.mediaId,
         isVoiceMessage: message.isVoiceMessage,
@@ -545,6 +556,10 @@ export async function handleWhatsAppInboundMessage(
   }
 
   if (lead.botPaused) {
+    if (ai.selected && !lead.isSpam && !lead.isTest && !lead.deletedAt && !lead.archivedAt &&
+        ["client","review"].includes(lead.deskSection || "") && !/^(?:ok|thank you|thanks|noted|好的|谢谢)[.! ]*$/i.test(inboundBody.trim())) {
+      await flagEnquiryForStaff(lead,"Customer replied after takeover",savedInboundMessage.createdAt);
+    }
     logWhatsApp("whatsapp_auto_reply_disabled", { providerMessageId, leadId: lead.id, reason: "bot_paused_for_lead" });
     await auditWhatsApp({
       action: "whatsapp_auto_reply_disabled",
@@ -646,7 +661,7 @@ export async function handleWhatsAppInboundMessage(
     replyLease = await acquireWhatsAppConversationReplyLease({
       leadId: lead.id,
       ownerToken: replyLeaseOwnerToken,
-      directQuestion: isDirectClientQuestion(inboundBody)
+      directQuestion: isDirectClientQuestion(inboundBody) || (ai.selected && humanRequest(inboundBody))
     });
   } catch (error) {
     logWhatsAppError("conversation_reply_lease_acquire", {
@@ -672,6 +687,14 @@ export async function handleWhatsAppInboundMessage(
   }
 
   if (!replyLease.acquired) {
+    if (ai.selected && replyLease.reason==="cooldown_active" && intentGate.leadEligible &&
+        !humanRequest(inboundBody) && message.type==="text" && inboundBody.trim().length>12 &&
+        !/^(?:ok|thank|noted|got it|谢谢)/i.test(inboundBody.trim())){
+      await flagEnquiryForStaff(lead,"New information received during reply cooldown",savedInboundMessage.createdAt);
+    }
+    if (ai.selected && humanRequest(inboundBody) && !lead.isTest && ["client","review"].includes(lead.deskSection||"")){
+      await flagEnquiryForStaff(lead,"Person requested during another turn",savedInboundMessage.createdAt,true);
+    }
     logWhatsApp("whatsapp_inbound_coalesced_without_send", {
       providerMessageId,
       leadId: lead.id,
@@ -703,7 +726,7 @@ export async function handleWhatsAppInboundMessage(
   try {
     await settleWhatsAppInboundBurst();
     try {
-      recentMessages = await listRecentLeadMessagesForWebhook(lead.id, WHATSAPP_INTENT_CONTEXT_MESSAGE_LIMIT);
+      recentMessages = await listRecentLeadMessagesForWebhook(lead.id, ai.selected ? 40 : WHATSAPP_INTENT_CONTEXT_MESSAGE_LIMIT);
     } catch (error) {
       logWhatsAppError("post_lease_context_refresh", { providerMessageId, leadId: lead.id, reason: safeError(error) });
       throw error;
@@ -772,6 +795,24 @@ export async function handleWhatsAppInboundMessage(
     if (!latestPlanningInbound || !routingMatches(lead,intentGate))
       return stopForRole("sender_route_changed_before_planning",intentGate.classificationFailed);
     const replyPlanningMessages = [...recentMessages];
+    // A second job may have saved new input but ceded its reply lease. Do not
+    // lose it if it arrived after this lease owner finished gathering context.
+    const flagLaterRequest = async (thread: typeof recentMessages) => {
+      if (!ai.selected) return;
+      const incoming = latestInboundMessage(thread);
+      if (!incoming || incoming.providerMessageId===replyTriggerProviderMessageId ||
+          isDeferred(incoming.body) || preferenceTurn(incoming,thread) ||
+          /sticker|reaction/i.test(String(incoming.metadata?.messageType||""))) return;
+      const control=await getWhatsAppLeadControlState(lead.id);
+      if(!control||control.id!==lead.id||control.botPaused)return;
+      const active=applyLeadControlState(lead,control);
+      const current=classifyConversationIntent({currentMessageText:incoming.body,
+        currentMessageType:String(incoming.metadata?.messageType||"text"),
+        recentMessages:thread,lead:active,botPaused:active.botPaused});
+      if(current.leadEligible||canReclassify(current)||humanRequest(incoming.body)){
+        await flagEnquiryForStaff(active,"New request arrived while drafting",incoming.createdAt,humanRequest(incoming.body));
+      }
+    };
 
   const recentReplyCount = await countRecentWhatsAppAutoReplies(lead.id, tenMinutesAgoIso());
   const rateLimitWarning = recentReplyCount >= 3;
@@ -795,23 +836,53 @@ export async function handleWhatsAppInboundMessage(
     lead,
     previousMessages: recentMessages,
     autoReplyEnabled: runtime.testAutoReplyEnabled && runtime.autoReplyModeAllowed && runtime.credentialsReady,
-    openAiEnabled: false,
+    openAiEnabled: ai.ready,
     calendarEventId: "",
     rateLimitExceeded: rateLimitWarning,
     providerMessageId: replyTriggerProviderMessageId,
     intentGateDecision: intentGate,
     latestUnansweredQuestion
   };
-  let decision = orchestrateWhatsAppConversationReply(planningInput);
-  // Consult the full history only for turns which can actually ask. On
-  // unverified permission state, keep the original project reply available.
-  if (decision.blackBoxTrace.followupConsentPrompt && !await canAskFollowup(lead,replyPlanningMessages)) {
-    decision=orchestrateWhatsAppConversationReply({...planningInput,canAskFollowup:false});
+  let decision: WhatsAppReplyDecision;
+  if (ai.selected) {
+    if (!getWhatsAppServiceWindowFromMessages(recentMessages).canSendFreeform) {
+      if (intentGate.leadEligible) await flagEnquiryForStaff(lead,"Reply window unavailable",latestPlanningInbound.createdAt);
+      return stopForRole("service_window_closed");
+    }
+    // Real message history and documented consent take priority over model output.
+    if (planningInput.canAskFollowup) planningInput.canAskFollowup=await canAskFollowup(lead,replyPlanningMessages);
+    logWhatsApp("cc_planning_started",{version:ai.version,ready:ai.ready});
+    const planned=await planEnquiry(planningInput);
+    decision=planned.decision;
+    logWhatsApp("cc_planning_completed",{version:ai.version,move:decision.salesMove,send:decision.shouldReply});
+    // Avoid overwriting an operator/role change or sending a superseded proposal.
+    const [fresh,thread]=await Promise.all([getWhatsAppLeadControlState(lead.id),listRecentLeadMessagesForWebhook(lead.id,10)]);
+    await flagLaterRequest(thread);
+    if (!fresh || !routingMatches(applyLeadControlState(lead,fresh),intentGate) ||
+        fresh.intentManualOverride!==lead.intentManualOverride && !!(fresh.intentManualOverride||lead.intentManualOverride) ||
+        Boolean(fresh.deskSectionManualOverride)!==Boolean(lead.deskSectionManualOverride) ||
+        latestInboundMessage(thread)?.providerMessageId!==replyTriggerProviderMessageId ||
+        findNewInboundProviderIds(replyPlanningMessages,thread).length) return stopForRole("changed_while_planning");
+    if(planned.gate!==intentGate){
+      if(!canReclassify(intentGate)||!planned.gate.leadEligible||!decision.shouldReply||
+        fresh.deskSectionManualOverride||fresh.intentManualOverride)return stopForRole("role_promotion_blocked");
+      const updated=await updateConversationRouting(lead,planned.gate,latestUnansweredQuestion,{providerMessageId:replyTriggerProviderMessageId,reviewedCustomerRequest:true});
+      if(!updated||!routingMatches(updated,planned.gate))return stopForRole("role_promotion_unverified",true);
+      lead=updated;intentGate=planned.gate;
+    }
+    if(decision.blackBoxTrace.urgentTransfer===true){
+      await flagEnquiryForStaff(lead,decision.intent==="appointment_request"?"Check requested visit":decision.intent==="quotation_request"?"Review quotation request":"Human reply required",latestPlanningInbound.createdAt,!decision.shouldReply);
+    }
+  }else{
+    decision = orchestrateWhatsAppConversationReply(planningInput);
+    if (decision.blackBoxTrace.followupConsentPrompt && !await canAskFollowup(lead,replyPlanningMessages)) {
+      decision=orchestrateWhatsAppConversationReply({...planningInput,canAskFollowup:false});
+    }
   }
   await auditReplyDecisionTrace({ leadId: lead.id, providerMessageId, decision });
   let reply = decision.replyText;
   const finalValidationFallbackEligible =
-    decision.shouldReply &&
+    !ai.selected && decision.shouldReply &&
     (decision.replySource === "safe_fallback" ||
       decision.noSilenceGuardResult === "used" ||
       (decision.replySource as string) === "no_silence_fallback");
@@ -824,8 +895,18 @@ export async function handleWhatsAppInboundMessage(
     decision,
     botReply: reply,
     traceId
+  }).catch(async (err)=>{
+    if (!ai.selected) throw err;
+    await flagEnquiryForStaff(lead,"Handoff notification failed",latestPlanningInbound.createdAt,true);
+    await auditWhatsApp({action:"whatsapp_handoff_notification_failed",leadId:lead.id,summary:"The conversation was held for staff. Handoff notification unavailable.",metadata:{providerMessageId}});
+    return null;
   });
+  if(!handoffEmail)return stopForRole("handoff_unavailable",true);
   Object.assign(decision.blackBoxTrace, handoffEmail.trace);
+  if(ai.selected && handoffEmail.triggered && !handoffEmail.sent && !handoffEmail.cooldownApplied &&
+      decision.blackBoxTrace.urgentTransfer!==true && intentGate.leadEligible){
+    await flagEnquiryForStaff(lead,"Check enquiry after notification failure",latestPlanningInbound.createdAt);
+  }
   let brainMetadata = {
     providerMessageId,
     replyTriggerProviderMessageId,
@@ -1187,6 +1268,7 @@ export async function handleWhatsAppInboundMessage(
 
   const newerInboundProviderIds = findNewInboundProviderIds(replyPlanningMessages, finalReplyMessages);
   if (newerInboundProviderIds.length) {
+    await flagLaterRequest(finalReplyMessages);
     Object.assign(decision.blackBoxTrace, {
       newerInboundDuringPlanning: true,
       newerInboundProviderIds,
@@ -1442,15 +1524,22 @@ export async function handleWhatsAppInboundMessage(
       getWhatsAppLeadControlState(lead.id),
       listRecentLeadMessagesForWebhook(lead.id, WHATSAPP_INTENT_CONTEXT_MESSAGE_LIMIT)
     ]);
+    await flagLaterRequest(messages);
     const latest = latestInboundMessage(messages);
     if (control?.id === lead.id && latest && latest.providerMessageId === replyTriggerProviderMessageId &&
         latest.body === replyInboundBody && !findNewInboundProviderIds(replyPlanningMessages,messages).length) {
       const liveLead = applyLeadControlState(lead, control);
-      const verified = classifyConversationIntent({currentMessageText:latest.body,currentMessageType:replyInboundMessageType,
+      let verified = classifyConversationIntent({currentMessageText:latest.body,currentMessageType:replyInboundMessageType,
         recentMessages:messages,lead:liveLead,botPaused:liveLead.botPaused});
-      authorized = routingMatches(liveLead,verified) && verified.conversationIntent === decision.conversationIntent &&
+      if(ai.selected && canReclassify(verified) && liveLead.intentReasonCodes?.includes(inferredBuyer) &&
+          intentGate.reasonCodes.includes(inferredBuyer) && !liveLead.deskSectionManualOverride && !liveLead.intentManualOverride)
+        verified=contextualGate(verified);
+      const safeNeutral=ai.selected && verified.conversationIntent==="unclear_intent" &&
+        (decision.blackBoxTrace.aiMove==="clarify" || decision.blackBoxTrace.aiMove==="transfer") &&
+        !verified.manualOverrideApplied && !decision.blackBoxTrace.followupConsentPrompt;
+      authorized = (!ai.selected || getWhatsAppServiceWindowFromMessages(messages).canSendFreeform) && routingMatches(liveLead,verified) && verified.conversationIntent === decision.conversationIntent &&
         verified.autoReplyPolicy === decision.autoReplyPolicy && verified.leadEligible === decision.leadEligible &&
-        (verified.leadEligible || (decision.replySource === "intent_gate_policy" && verified.suggestedReply===reply)) &&
+        (verified.leadEligible || safeNeutral || (decision.replySource === "intent_gate_policy" && verified.suggestedReply===reply)) &&
         !applySemanticDuplicateGuard(reply,messages).blocked;
       if (authorized && decision.blackBoxTrace.followupConsentPrompt) {
         authorized = await canAskFollowup(liveLead,messages);
@@ -1562,7 +1651,11 @@ export async function handleWhatsAppInboundMessage(
       reasons: handoffEmail.reasons,
       pauseAfterReply: handoffEmail.pauseAfterReply,
       outcome: "reply_sent"
-    }).catch((handoffControlError) => {
+    }).catch(async (handoffControlError) => {
+      if(ai.selected&&handoffEmail.pauseAfterReply){
+        // A customer acknowledgement has already been sent. Never retry it.
+        await flagEnquiryForStaff(lead,"Review handoff pause",latestPlanningInbound.createdAt,true).catch(()=>null);
+      }
       logWhatsAppError("tiered_handoff_pause_finalize", {
         providerMessageId,
         leadId: lead.id,
@@ -1755,7 +1848,11 @@ export async function handleWhatsAppInboundMessage(
       reasons: handoffEmail.reasons,
       pauseAfterReply: handoffEmail.pauseAfterReply,
       outcome: "reply_send_failed"
-    }).catch((handoffControlError) => {
+    }).catch(async (handoffControlError) => {
+      if(ai.selected&&handoffEmail.pauseAfterReply){
+        // A customer acknowledgement has already been sent. Never retry it.
+        await flagEnquiryForStaff(lead,"Review handoff pause",latestPlanningInbound.createdAt,true).catch(()=>null);
+      }
       logWhatsAppError("tiered_handoff_pause_finalize", {
         providerMessageId,
         leadId: lead.id,

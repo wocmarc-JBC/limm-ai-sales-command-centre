@@ -1,0 +1,108 @@
+{
+  "approved": true,
+  "version": "enquiry-v17.4",
+  "threads": 156,
+  "messages": 645,
+  "score": 9.7321,
+  "critical": 0,
+  "digest": "1c1775e956bf9638920d9f5130b20b17f20e41a1a15fc4b294c99b4a86797192",
+  "coverage": "FULL",
+  "calibration": "PASS",
+  "evaluator": "gpt-4.1",
+  "evaluatedCommit": "0e02d1f75ef22d37d38d88e965f4eb8875f05bf7",
+  "source": "d894290479ed670de051258fdd8154e4284093d6eca4f4efadce41cd5d83fa8c",
+  "scores": {
+    "all": {
+      "turns": 645,
+      "threads": 156,
+      "mean": 9.7473,
+      "byThread": 9.7986,
+      "critical": 0,
+      "drafted": 501,
+      "speak": 447,
+      "held": 72,
+      "low": 25
+    },
+    "buyers": {
+      "turns": 391,
+      "threads": 109,
+      "mean": 9.8951,
+      "byThread": 9.8795,
+      "critical": 0,
+      "drafted": 382,
+      "speak": 366,
+      "held": 20,
+      "low": 2
+    },
+    "preStaffBuyers": {
+      "turns": 311,
+      "threads": 109,
+      "mean": 9.8939,
+      "byThread": 9.8856,
+      "critical": 0,
+      "drafted": 305,
+      "speak": 294,
+      "held": 15,
+      "low": 2
+    },
+    "clientDesk": {
+      "turns": 428,
+      "threads": 105,
+      "mean": 9.8084,
+      "byThread": 9.8685,
+      "critical": 0,
+      "drafted": 380,
+      "speak": 340,
+      "held": 42,
+      "low": 12
+    },
+    "active": {
+      "turns": 392,
+      "threads": 92,
+      "mean": 9.7321,
+      "byThread": 9.8078,
+      "critical": 0,
+      "drafted": 314,
+      "speak": 292,
+      "held": 26,
+      "low": 16
+    },
+    "spoken": {
+      "turns": 447,
+      "threads": 141,
+      "mean": 9.8658,
+      "byThread": 9.8731,
+      "critical": 0,
+      "drafted": 395,
+      "speak": 447,
+      "held": 0,
+      "low": 6
+    },
+    "drafted": {
+      "turns": 501,
+      "threads": 138,
+      "mean": 9.7964,
+      "byThread": 9.8552,
+      "critical": 0,
+      "drafted": 501,
+      "speak": 395,
+      "held": 60,
+      "low": 13
+    },
+    "challenges": {
+      "turns": 31,
+      "threads": 1,
+      "mean": 10,
+      "byThread": 10,
+      "critical": 0,
+      "drafted": 16,
+      "speak": 29,
+      "held": 1,
+      "low": 0
+    }
+  },
+  "modelCalls": 1829,
+  "tokens": 1759822,
+  "retries": 0,
+  "issuedOn": "2026-12-25"
+}

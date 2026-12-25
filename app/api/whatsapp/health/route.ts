@@ -1,3 +1,4 @@
+import { enquiryRelease } from "@/lib/cc-ai-release";
 import { classifyConversationIntent } from "@/lib/whatsapp-intent-gate";
 import { CONSENT_VERSION, consentAskingEnabled, consentChecks } from "@/lib/whatsapp-followup-consent";
 import { SENDER_ROLE_VERSION } from "@/lib/whatsapp-sender-role";
@@ -116,6 +117,7 @@ function envFlag(name: string, fallback = false) {
 export async function GET() {
   try {
     const openAiWhatsApp = getOpenAiWhatsAppReplyRuntime();
+    const ai = enquiryRelease();
     const optionalAiSalesBrain = getOptionalAiSalesBrainRuntime();
     const calendar = getCalendarRuntime();
     const handoffEmail = getHandoffEmailRuntime();
@@ -159,11 +161,12 @@ export async function GET() {
     return NextResponse.json({
       ok: true,
       version: "v11_4_1_conversation_intelligence",
-      salesBrainVersion: "v10.2.1",
+      salesBrainVersion: ai.selected?ai.version:"v10.2.1",
+      contextualSales: ai,
       securityVersion: "v10.2.2",
       uiVersion: "v11.4.1",
       reliabilityVersion: "v11.4.0",
-      underlyingSalesComposerVersion: "v9_clean_core",
+      underlyingSalesComposerVersion: ai.selected?ai.version:"v9_clean_core",
       runtime: "vercel",
       webhookSignatureVerificationAvailable: true,
       webhookSignatureEnforced,
@@ -296,7 +299,7 @@ export async function GET() {
       classifierFailureSafeSuppressionAvailable: true,
       deterministicIntentBudgetMs: 100,
       intentContextMessageLimit: 10,
-      v9ProductionRouteEnabled: true,
+      v9ProductionRouteEnabled: !ai.selected,
       legacyReplyLogicQuarantined: true,
       singleReplyCoreOnly: true,
       manualWhatsappOutboundReplyAvailable: true,
@@ -781,7 +784,7 @@ export async function GET() {
       hasWhatsappPhoneNumberId: envPresent("WHATSAPP_PHONE_NUMBER_ID"),
       hasWhatsappAccessToken: envPresent("WHATSAPP_ACCESS_TOKEN"),
       hasWhatsappBusinessNumber: envPresent("WHATSAPP_BUSINESS_NUMBER"),
-      openaiWhatsappReplyEnabled: openAiWhatsApp.enabled,
+      openaiWhatsappReplyEnabled: ai.ready,
       hasOpenaiApiKey: openAiWhatsApp.keyConfigured,
       whatsappReplyBrainDebug: openAiWhatsApp.debug,
       calendarBookingEnabled: calendar.bookingEnabled,

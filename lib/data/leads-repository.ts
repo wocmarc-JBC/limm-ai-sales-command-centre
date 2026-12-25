@@ -694,7 +694,6 @@ export async function recordConversationSafetyOutcome(input: {
       latestUnansweredQuestion: input.replySent ? null : latestLead.latestUnansweredQuestion ?? null,
       conversationSafetyState: safetyState,
       lastReplyAt: input.replySent ? now : latestLead.lastReplyAt,
-      firstOperatorResponseAt: input.replySent ? latestLead.firstOperatorResponseAt || now : latestLead.firstOperatorResponseAt,
       intakeProfile
     },
     "whatsapp_conversation_safety_outcome",
