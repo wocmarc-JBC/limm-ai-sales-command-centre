@@ -62,9 +62,11 @@ export function senderEvidence(content: NormalizedInboundContent, lead?: Lead | 
   const explicitClient = /^(?:hi |hello )?(?:(?:i am|im|we are|were) (?:the |a )?(?:clients?|customers?|owners?|homeowners?)|(?:i |we )?(?:need help with (?:my|our|the|a) project|need your services?|want to hire (?:you|your team)))$|(?:我是业主|需要你们帮忙装修)/.test(current);
   const reversedRequest = /\b(?:(?:do you|would you|does your company) (?:need|want|require)|are you looking for|do you have any) (?:a |an |any |some |our )?(?:\w+ ){0,3}(?:contractor|sub ?con(?:tractor)?|jobs?|projects?|supplier|team|crew|workers?|hacking|demolition|materials?|services?)\b/.test(current);
   const askingLimmToBuy = /\b(?:do you|does your company|would you) (?:need|want|require)\b/.test(current);
-  const buyer = explicitClient || ownSite.test(current) || (!reversedRequest && (requestsWork.test(current) || (!askingLimmToBuy && needSupplier.test(current))));
+  const commissionsWork = /\b(?:need|want|looking for|require) (?:a |an )?(?:custom |bespoke )?(?:[a-z]+ ){0,3}(?:built|installed|made|replaced|fixed|repaired) (?:around|for|at|in|on)\b|^need help with (?:my |this |a |the )?project$/.test(current);
+  const buyer = explicitClient || commissionsWork || ownSite.test(current) || (!reversedRequest && (requestsWork.test(current) || (!askingLimmToBuy && needSupplier.test(current))));
   const ownMaterials = buyerProvidesMaterials(current, buyer);
   let offer = ownMaterials ? null : sellerRole(current);
+  if(!offer && /\b(?:i am|we are|im|were) (?:providing|offering) .{0,65}(?:waste disposal|skip tank|haulage|disposal) services?\b/.test(current))offer="job_subcon";
   if (!offer && /\b(?:we|i|im|were) (?:are |am )?(?:offering|providing) (?:my |our )?services\b/.test(current)) {
     offer = earlier.some(x => tradeTopic.test(x)) ? "job_subcon" : "supplier";
   }

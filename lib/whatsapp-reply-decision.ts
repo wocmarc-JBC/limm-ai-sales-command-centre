@@ -53,6 +53,7 @@ export type WhatsAppSalesMove =
   | "suppress_unsafe_conversation";
 
 export type WhatsAppReplySource =
+  | "openai_reviewed"
   | "v9_clean_core"
   | "safe_fallback"
   | "handoff_holding"

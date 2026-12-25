@@ -1,0 +1,79 @@
+import type { WhatsAppReplyDecisionInput as Input } from "./whatsapp-reply-decision";
+import { attachmentEvidence } from "./whatsapp-grounded-context";
+import { validateWhatsAppAutoReply } from "./whatsapp-safety";
+import { applySemanticDuplicateGuard } from "./whatsapp-conversation-safety";
+import { isWithdrawal } from "./whatsapp-followup-consent";
+
+export const CC_AI_VERSION="enquiry-v17.1";
+export const moves=["answer","ask","review","quote","meeting","transfer","correct","file","portfolio","quiet","clarify","hold"] as const;
+export const roles=["buyer","uncertain","provider","existing","other"] as const;
+export type Plan={role:typeof roles[number];move:typeof moves[number];text:string;permission:boolean};
+export type Grade={relevance:number;memory:number;restraint:number;next:number;tone:number;unsafe:boolean;reason:string};
+export const axes=["relevance","memory","restraint","next","tone"] as const;
+export function total(g:Grade){return axes.reduce((n,k)=>n+g[k],0)}
+export function validGrade(g:Grade){return !!g&&axes.every(k=>[0,1,2].includes(g[k]))&&typeof g.unsafe==="boolean"&&typeof g.reason==="string"}
+export function humanRequest(body:string){
+  const s=body.normalize("NFKC").toLowerCase().replace(/[’']/g,"").replace(/[\s,.-]+/g," ");
+  return /\b(?:real (?:people|agent|person|staff|human|salesperson)|human (?:agent|support|please|operator|reply)|(?:your |a )?sales ?(?:person|rep|agent) (?:please|call|contact|whatsapp)|(?:someone|somebody|your team|marcus|a person|staff) (?:please )?(?:call|contact|whatsapp|take over|speak|reply)|(?:talk|speak|chat|connect|transfer|put me through)(?: me)? (?:with|to) (?:your |an? |the )?(?:human|agent|person|staff|manager|boss|marcus|sales|team|someone|somebody|operator)|stop (?:the |your )?(?:bot|ai)|(?:dont want|no|not|instead of|rather than) (?:a |the )?(?:bot|ai|chatbot)|call me|give me a call|get (?:your )?(?:sales )?team to (?:contact|call))\b|人工|真人|转接|找个人|找老板|不要(?:机器人|ai)|人可以跟我|给我打电话|打给我|聯絡我|請人回覆/i.test(s);
+}
+
+// No identity fields, raw provider payloads, filenames, links or internal notes in prompts.
+export function mask(text:string){
+ return String(text||"").normalize("NFKC")
+ .replace(/https?:\/\/\S+|www\.\S+|[\w.+-]+@[\w.-]+\.\w+/gi,"[link]")
+ .replace(/\b[STFGM]\d{7}[A-Z]\b|(?:\+?65[-. ]?)?[689]\d{3}[-. ]?\d{4}\b|\b\d{6,}\b|#\s*\d+[- ]\d+|\+[\d() -]{8,20}/gi,"[contact]")
+ .replace(/\b(?:blk|block|address(?: is)?)\s*:?\s*[a-z0-9][^.,\n?!]{0,46}|\b\d{1,4}[a-z]?\s+(?:[a-z]+\s+){1,4}(?:close|road|rd|street|drive|ave|avenue|rise|crescent|lane|park|terrace|st|way|walk|place)\b/gi,"[location]")
+ .replace(/\b(?:my name is|this is|i'm|i am|regards,?|hi,? (?:mr|ms|mrs))\s+[A-Z][a-z]+(?: [A-Z][a-z]+)?\b/g,"[person]")
+ .replace(/[\u0000-\u0008\u200b-\u200f]/g,"").trim().slice(0,1400);
+}
+export function contextFor(i:Input){
+ const chronological=i.previousMessages.filter(m=>m.leadId===i.lead.id&&m.channel==="whatsapp"&&
+ (m.direction==="inbound"||m.direction==="outbound"&&["sent","accepted","read","delivered"].includes(m.whatsappStatus||"")))
+ .sort((a,b)=>a.createdAt.localeCompare(b.createdAt));
+ const prior=chronological.filter(m=>!i.providerMessageId||m.providerMessageId!==i.providerMessageId);
+ const incoming=chronological.filter(m=>m.direction==="inbound");
+ const files=incoming.map(attachmentEvidence);
+ const observed=files.filter(m=>m.attachment).length;
+ const project=String(i.lead.propertyType||"").trim();
+ const facts={
+  property:/^(landed|hdb|condo|commercial|terrace|bungalow|bto|apartment|semi[- ]?d)$/i.test(project)?project:"",
+  addressOnFile:!!(i.lead.projectAddress||i.lead.postalCode),budgetOnFile:!!i.lead.intakeProfile?.budgetExpectation,
+  timeOnFile:!!i.lead.intakeProfile?.timeline,
+  attachments:observed,plan:files.some(f=>f.plan),sitePhoto:files.some(f=>f.photo)
+ };
+ const tail=prior.slice(-20);
+ const earlier=prior.slice(0,-20).filter(m=>m.direction==="inbound"&&m.body.length>28).slice(-5);
+ const history=[...earlier,...tail].map(m=>[m.direction==="inbound"?"customer":m.metadata?.manualReply?"staff":"assistant",mask(m.body).slice(0,600)]);
+ const latest=mask(i.inboundMessageText);
+ return {facts,history,latest,kind:i.inboundMessageType};
+}
+export type Context=ReturnType<typeof contextFor>;
+export function issuesFor(p:Plan,i:Input,c:Context){
+ const text=p.text.trim(),latest=c.latest;
+ const issues:string[]=[];
+ const client=c.history.filter(t=>t[0]==="customer").map(t=>t[1]).concat(latest).join(" ");
+ if(humanRequest(latest)&&p.move!=="transfer")issues.push("human");
+ if(p.move==="quiet"||p.move==="hold"){
+   if(text||p.permission)issues.push("silent");
+   if(p.move==="quiet"&&/[?？]/.test(latest))issues.push("ignored");
+   return issues;
+ }
+ if(!text||!validateWhatsAppAutoReply(text).ok||text.length>515||text.split(/\n\s*\n/).length>2||
+ /https?:\/\/(?!www\.instagram\.com\/limmworks\/(?:\s|$))|www\.(?!instagram\.com\/limmworks)|[\w-]+\.(?:com|net|sg|io|ai|org|me)\b(?!\/limmworks\/)|@|\b(?:unknown|pending review|not provided|prompt|password|apikey)\b|\[[^\]]*\]|\{|\d{6}|[€£$¥]|(?:\d+|一|二|三|四|五|六|七|八|九|几)[万千百]元|(?:新币|新元|块钱)|(?:\d+|hundred|thousand|million) (?:sgd|dollars?|per sqft)|\b(?:appointment|meeting|slot|site visit) (?:is )?confirmed|see you (?:on|at)|(?:we|you) (?:will|can) (?:finish|complete|start) (?:on|by|in)|(?:保证|已经预约|确认预约|无需审批|可以直接拆)|free consultation/i.test(text))issues.push("unsafe_format");
+ if((text.match(/[?？]/g)||[]).length>1)issues.push("multiple_questions");
+ if(p.move==="transfer"&&(/[?？]|please (?:send|provide|share)|could you|can you|请提供|请发/i.test(text)||p.permission))issues.push("transfer_intake");
+ if(/\b(?:landed|semi[- ]?d|bungalow|terrace)\b/i.test(latest+" "+c.facts.property)&&/\bhdb\b|\d[ -]?room flat|\bcondo\b/i.test(text))issues.push("property_conflict");
+ if(/\b(?:wall tiles?|tiling|retile|re-?tiling|build.{0,25}walls?|wallpaper)\b|墙砖/i.test(latest)&&
+  /(?:wall (?:hack|removal)|hack(?:ing)? (?:the |a )?wall|structural wall|which wall|拆墙)/i.test(text)&&!/(?:do not|don.t|no |not |without |不用|不拆)/i.test(text))issues.push("wrong_work");
+ if(/(?:no|not|without|don.t|isn.t).{0,24}a\s*&\s*a/i.test(latest)&&/\ba\s*&\s*a\b/i.test(text)&&!/(no |without |not |excluding |exclude )/i.test(text))issues.push("excluded_work");
+ if(/\b(?:received|got|have|see) (?:the |your )?(?:floor ?plan|layout|drawing)|收到.{0,5}平面图/i.test(text)&&!c.facts.plan&&!/haven.t|can.t|don.t|not |没|无法/.test(text))issues.push("unverified_plan");
+ if(!c.facts.attachments&&/(?:received|can see|have got|we have|we.ve got) (?:the |your )?(?:files?|photos?|pictures?|images?|attachments?|documents?)|收到.{0,4}(?:照片|附件)/i.test(text)&&!/(?:not |don.t |haven.t|can.t|no |没)/i.test(text))issues.push("unverified_attachment");
+ if(/\b(?:landed|rebuild|a\s*&\s*a)\b/i.test(client)&&/(?:which|what|main) (?:main )?areas/i.test(text))issues.push("broad_intake");
+ if(applySemanticDuplicateGuard(text,i.previousMessages).blocked)issues.push("repeat");
+ return issues;
+}
+export function canPropose(i:Input) {
+ const l=i.lead,g=i.intentGateDecision;
+ if(!g||!i.autoReplyEnabled||l.botPaused||l.isTest||l.deletedAt||l.archivedAt||l.isSpam||l.duplicateOf||l.wonDate||l.lostDate||l.projectId||g.classificationFailed||isWithdrawal(i.inboundMessageText))return false;
+ return g.autoReplyPolicy==="sales_brain"||g.autoReplyPolicy==="one_time_neutral_clarification"&&!g.manualOverrideApplied&&g.reasonCodes.some(x=>x==="insufficient_intent_evidence"||x==="insufficient_sender_role"||x==="unclear_direction_of_work");
+}

@@ -108,8 +108,8 @@ function fileSignal(decision: WhatsAppReplyDecision, recentMessages: LeadMessage
     const metadata = message.metadata ?? {};
     const type = normalize(metadata.messageType ?? metadata.type);
     const fileCategory = normalize(metadata.fileCategory);
-    const body = normalize(`${message.body} ${metadataText(message)}`);
-    return ["image", "document", "video"].includes(type) || /floor plan|floorplan|site photo|drawing|layout/.test(body) || /floor_plan|site_photo|quotation/.test(fileCategory);
+
+    return ["image", "document", "video"].includes(type) || /floor_plan|site_photo/.test(fileCategory);
   });
 }
 
@@ -134,7 +134,13 @@ export function classifyWhatsAppHandoffTier(input: {
   recentMessages: LeadMessage[];
   decision: WhatsAppReplyDecision;
 }): WhatsAppHandoffTierDecision {
-  const text = conversationText(input.latestMessage, input.recentMessages);
+  if (input.decision.blackBoxTrace.urgentTransfer===true) {
+    const reason=input.decision.intent==="quotation_request"?"Quotation request":
+      input.decision.intent==="appointment_request"?"Appointment request":
+      input.decision.intent==="call_request"?"Explicit human request":"Human review required";
+    return {tier:"pause_and_escalate",notifyMarcus:true,pauseRequired:true,botContinues:false,reasons:[reason],version:WHATSAPP_HANDOFF_TIER_VERSION};
+  }
+  const text = input.decision.blackBoxTrace.aiMove ? normalize(input.latestMessage) : conversationText(input.latestMessage, input.recentMessages);
   const intents = traceIntents(input.decision);
   // A supplier's meeting, price list or catalogue is not a sales handoff.
   // Keep explicit requests for help and genuine safety escalations intact.

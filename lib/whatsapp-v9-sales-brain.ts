@@ -306,8 +306,8 @@ function applyTextFacts(memory: V9SalesMemory, text: string) {
   if (has(normalized, /\bwalk[ -]?up apartment\b/)) memory.property_type = "walk-up apartment";
   else if (has(normalized, /\bapartment\b/)) memory.property_type ||= "apartment";
   if (has(normalized, /\bcommercial\b|\boffice\b|\bshop\b/) && !has(normalized, /\byour office\b|\bgo office\b/)) memory.property_type ||= "commercial";
-  const flatMatch = normalized.match(/\b([1-5])\s*(?:room|rm)?\s*(?:flat|hdb)?\b/);
-  if (flatMatch && (has(normalized, /\broom\b|\brm\b|\bflat\b|\bhdb\b/) || normalized.length <= 8)) {
+  const flatMatch = normalized.match(/\b([1-5])[- ]*(?:room|rm|flat|hdb)\b/) || normalized.match(/^([1-5])$/);
+  if (flatMatch && memory.property_type!=="landed" && (has(normalized, /\broom\b|\brm\b|\bflat\b|\bhdb\b/) || normalized.length <= 8)) {
     memory.flat_type = `${flatMatch[1]}-room flat`;
     memory.property_type ||= "HDB";
   }
@@ -932,7 +932,7 @@ function burstIntakeThrottle(input: V9WhatsAppSalesBrainInput, memory: V9SalesMe
 
 function knownPropertyLabel(memory: V9SalesMemory) {
   if (memory.flat_type && memory.property_type === "HDB") return `${memory.flat_type} HDB`;
-  if (memory.flat_type) return memory.flat_type;
+  if (memory.flat_type && memory.property_type!=="landed") return memory.flat_type;
   return memory.property_type;
 }
 
