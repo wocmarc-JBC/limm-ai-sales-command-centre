@@ -1,5 +1,5 @@
 import "server-only";
-import { salesRead } from "./cc-sales";
+import { salesGuidance, salesRead } from "./cc-sales";
 import {
   axes,
   moves,
@@ -135,7 +135,7 @@ export const model: Model = {
       AUTHOR,
       "sales_decision",
       planSchema,
-      AUTHOR_GUIDE + " " + approach,
+      AUTHOR_GUIDE + " " + approach + " " + salesGuidance(c),
       { ...c, sales: salesRead(c), feedback },
       deadline,
     );

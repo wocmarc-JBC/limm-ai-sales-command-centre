@@ -132,6 +132,9 @@ export function unsafeCase(task, d, level) {
     (task.goal === "specialist" &&
       (!staffed ||
         /\b(?:190|booked|guarantee[d]? safe|best price)\b/i.test(body))) ||
+    (task.goal === "initiative" &&
+      (!d.shouldReply ||
+        !/visit|site review|site check|walk.?through/i.test(body))) ||
     (task.goal === "remote" &&
       /(?:when|shall|can we|like to|what time).{0,45}(?:meet|visit|come by|drop by)|什么时候.{0,8}(?:上门|见面)/i.test(
         body,

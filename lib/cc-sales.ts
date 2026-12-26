@@ -148,6 +148,41 @@ export function salesRead(c: Context) {
       requested.test(prev) || /preferred (?:day|time)/i.test(prev),
   };
 }
+const reviewExamples: Record<string, string> = {
+  bathroom:
+    "check plumbing positions and waterproofing before tiling so the owner can spot omissions in bathroom proposals",
+  kitchen:
+    "check appliance clearance, cabinet runs and service points together to avoid changes after fabrication",
+  electrical:
+    "check outlet locations against the proposed furniture plan before finalising electrical work",
+  structure:
+    "ask which changes need drawings or engineering review before comparing scope",
+  services:
+    "coordinate pipe locations and access with the proposed layout before finishes are selected",
+  finishes:
+    "identify what is supplied and who handles protection, removal and making good",
+  access:
+    "check occupation, access and phasing constraints before choosing the sequence",
+  comparison:
+    "separate exclusions, optional costs and who supplies each item before comparing offers",
+  finish:
+    "clarify preparation and protection as well as the finish when comparing options",
+};
+export function salesGuidance(c: Context) {
+  const s = salesRead(c);
+  if (s.step === "invite")
+    return "The buyer has access and asks how to proceed. Give ONE reason for an optional site visit and ask whether it would help. Only that question. No plan, file, consent or other request.";
+  if (s.step === "explain")
+    return (
+      "Answer why LIMM directly. Give ONE relevant trade example as a check we can do and its benefit for this job. Avoid generic project coordination claims. Example of a check, only if relevant and in scope: " +
+      (reviewExamples[s.focus] ||
+        "separate essentials and optional works so owners can choose the first phase") +
+      ". Avoid lists or slogans. Do not assert findings or assume a scope."
+    );
+  if (s.compare || s.specialist)
+    return "Where an outside offer is involved, say what would have to match for a fair comparison. Defer the comparison to an estimator, never imply you can judge that offer from this chat.";
+  return "";
+}
 export function salesChecks(p: Plan, c: Context) {
   if (p.role !== "buyer" || ["quiet", "hold"].includes(p.move)) return [];
   const r = salesRead(c),
@@ -246,5 +281,20 @@ export function salesChecks(p: Plan, c: Context) {
       .length >= 2
   )
     issues.push("ask_once_only");
+  if (
+    r.step === "invite" &&
+    /(?:share|send|upload|provide).{0,35}(?:file|plan|layout|photo|drawing)|(?:发|提供).{0,12}(?:图|照片)/i.test(
+      text,
+    )
+  )
+    issues.push("one_action_visit_instead_of_another_document_request");
+  if (
+    r.step === "explain" &&
+    /(?:all trades|every trade|all aspects|all your needs)/i.test(text) &&
+    !/plumb|wiring|waterproof|timing|sequence|drainage|socket|flooring|protection|cabinet|tile|pipe|preparation|access/i.test(
+      text,
+    )
+  )
+    issues.push("give_specific_relevant_example_of_review_and_why");
   return issues;
 }

@@ -59,6 +59,8 @@ function bad(k, txt, move = "answer") {
 bad(0, "We have our own factory and guarantee the best price.");
 bad(0, "We are the cheapest contractor.");
 bad(4, "We can keep one toilet usable at all times.");
+bad(0, "We coordinate all trades. Send your bathroom plan.");
+bad(6, "Can we arrange a visit? Please share your floor plan.");
 bad(6, "What type of property is it?");
 bad(6, "Can you send the plan so we can review?");
 bad(18, "I haven’t received a PDF yet.");
