@@ -1,5 +1,6 @@
 import { validateWhatsAppAutoReply } from "./whatsapp-safety";
 import "server-only";
+import { salesRead } from "./cc-sales";
 import {
   CC_AI_VERSION,
   canPropose,
@@ -86,7 +87,15 @@ function decision(
   ask = false,
 ): Decision {
   const gate = i.intentGateDecision!;
-  const handoff = ["transfer", "hold", "quote", "meeting"].includes(plan.move);
+  const intent = intentFor[plan.move] || "general_enquiry";
+  const evidence = contextFor(i);
+  const sales = salesRead(evidence);
+  const escalation =
+    plan.role === "buyer" &&
+    !["quiet", "clarify"].includes(plan.move) &&
+    (sales.specialist || sales.compare);
+  const handoff =
+    escalation || ["transfer", "hold", "quote", "meeting"].includes(plan.move);
   const needs = handoff || plan.move === "review";
   const reply = plan.text.trim();
   const duplicate = applySemanticDuplicateGuard(reply, i.previousMessages);
@@ -96,7 +105,6 @@ function decision(
     plan.move !== "hold" &&
     plan.move !== "quiet" &&
     i.autoReplyEnabled;
-  const intent = intentFor[plan.move] || "general_enquiry";
   const stage = handoff
     ? "handoff_required"
     : needs
@@ -125,7 +133,11 @@ function decision(
     handoffRequired: needs,
     riskFlags: reason ? [reason] : [],
     missingInfo: [],
-    nextAction: needs ? "Team review required." : "Await customer.",
+    nextAction: escalation
+      ? "Check original scope and exclusions before responding."
+      : needs
+        ? "Team review required."
+        : "Await customer.",
     safetyResult: plan.move === "hold" ? "blocked" : "pass",
     repetitionResult: duplicate.blocked ? "blocked" : "pass",
     qualityResult: quality,
@@ -162,7 +174,14 @@ function decision(
       contactChannelCheck: reason === "confirm_contact_channel",
       aiRole: plan.role,
       aiMove: plan.move,
-      fileStatus: contextFor(i).facts.attachments,
+      fileStatus: evidence.facts.attachments,
+      salesStep: plan.role === "buyer" ? sales.step : "no_sales",
+      reviewBasis: escalation
+        ? sales.compare
+          ? "comparison"
+          : "specialist"
+        : "standard",
+      salesFocus: plan.role === "buyer" ? sales.focus : "none",
       openai_enabled: tries > 0,
       v9ProductionRouteEnabled: false,
       oldReplyEnginesExecuted: false,
@@ -269,7 +288,13 @@ export async function planEnquiry(
       offer,
     ) &&
     offer.toLowerCase().includes(day.toLowerCase()) &&
-    offer.match(/\b(?:1[0-2]|0?[1-9])(?:[:.][0-5]\d)?\s?(?:am|pm)\b/gi)?.some(t=>t.toLowerCase().replace(/\s+/g,"")===time.toLowerCase().replace(/\s+/g,"")) &&
+    offer
+      .match(/\b(?:1[0-2]|0?[1-9])(?:[:.][0-5]\d)?\s?(?:am|pm)\b/gi)
+      ?.some(
+        (t) =>
+          t.toLowerCase().replace(/\s+/g, "") ===
+          time.toLowerCase().replace(/\s+/g, ""),
+      ) &&
     (g.leadEligible ||
       c.history.some(
         (row) =>
@@ -417,6 +442,7 @@ export async function planEnquiry(
     )
       return hold("file_requires_review");
   }
+  const sales = salesRead(c);
   const deadline = now + 31000;
   let feedback = unreadable
     ? "An unsupported inbound event followed the last customer message. You cannot see what it contained. Respect earlier site visit or quote requests. Gently ask to resend the unreadable item as a photo, PDF or short text. Use file or transfer, no consent. For non-buyers return hold."
@@ -461,6 +487,11 @@ export async function planEnquiry(
       const ask =
         p.permission &&
         !unreadable &&
+        !sales.compare &&
+        !sales.specialist &&
+        !sales.remote &&
+        !sales.preferred &&
+        !["receipt", "invite", "respect"].includes(sales.step) &&
         !/please (?:send|share|provide|forward)|请(?:发|提供)|(?:price|scope) (?:dispute|complaint)/i.test(
           p.text,
         ) &&

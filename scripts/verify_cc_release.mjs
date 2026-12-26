@@ -5,6 +5,10 @@ import { CC_AI_VERSION } from "./cc_replay_runtime.mjs";
 
 // Browser health advertises aggregate checks only. No private messages in the proof.
 const files = [
+  "lib/cc-sales.ts",
+  "scripts/test_sales20.mjs",
+  "scripts/test_sales20_cases.mjs",
+  "scripts/sales20_report.mjs",
   "app/api/whatsapp/health/route.ts",
   "package.json",
   "package-lock.json",
@@ -115,6 +119,21 @@ for (const k of [
     checks.push(x);
   }
 }
+const { qualified, lowerSales, covered } = await import("./sales20_report.mjs");
+assert(covered(e.inventory, e.threads, e.messages));
+assert.equal(e.inventory.eligibleFiles, e.media.inspected);
+assert(qualified(e.sales));
+assert(e.scores.challenges.turns >= 59);
+assert(
+  e.scores.webReview.turns === e.inventory.website &&
+    !e.scores.webReview.critical,
+);
+checks.push(
+  lowerSales(e.sales),
+  e.scores.webReview.mean,
+  e.scores.webReview.byThread,
+);
+assert(Math.min(...checks) >= 9);
 assert.equal(e.score, Math.min(...checks));
 assert.equal(e.scores.challenges.low, 0);
 assert(e.scores.all.drafted > 0 && e.scores.all.speak > 0);

@@ -3,7 +3,8 @@ import { validateWhatsAppAutoReply } from "./whatsapp-safety";
 import { applySemanticDuplicateGuard } from "./whatsapp-conversation-safety";
 import { isWithdrawal } from "./whatsapp-followup-consent";
 
-export const CC_AI_VERSION = "enquiry-v17.5";
+import { salesChecks } from "./cc-sales";
+export const CC_AI_VERSION = "enquiry-v20.0";
 export const moves = [
   "answer",
   "ask",
@@ -73,6 +74,10 @@ export function humanRequest(body: string) {
 export function mask(text: string) {
   return String(text || "")
     .normalize("NFKC")
+    .replace(
+      /(?:^|\s)[^\s/]+\.(?:pdf|xlsx?|docx?|jpe?g|png|webp|heic)\b/gi,
+      " [file]",
+    )
     .replace(/\b(?:ref|reference)\s*:\s*\S+|\b(?:LWC-|wamid\.)\S+/gi, "")
     .replace(/https?:\/\/\S+|www\.\S+|[\w.+-]+@[\w.-]+\.\w+/gi, "[link]")
     .replace(
@@ -84,7 +89,7 @@ export function mask(text: string) {
       "[location]",
     )
     .replace(
-      /\b(?:my name is|this is|i'm|i am|regards,?|hi,? (?:mr|ms|mrs))\s+[A-Z][a-z]+(?: [A-Z][a-z]+)?\b/g,
+      /\b(?:[Mm]y name is|[Tt]his is|[Ii]'m|[Ii] am|[Rr]egards,?|[Hh]i,? (?:[Mm]r|[Mm]s|[Mm]rs))\s+[A-Z][a-z]+(?: [A-Z][a-z]+){0,5}\b/g,
       "[person]",
     )
     .replace(/[\u0000-\u0008\u200b-\u200f]/g, "")
@@ -137,6 +142,12 @@ export function contextFor(i: Input) {
     budgetOnFile: !!i.lead.intakeProfile?.budgetExpectation,
     timeOnFile: !!i.lead.intakeProfile?.timeline,
     attachments: observed,
+    previews: considered
+      .slice(0, 3)
+      .map((f) => ({
+        type: f.kind,
+        ...(f.feature ? { visible: f.feature } : {}),
+      })),
     plan: considered.some((f) => f.kind === "floor_plan"),
     sitePhoto: considered.some((f) => f.kind === "site_photo"),
     ...(current ? { currentVisual: current.kind } : {}),
@@ -159,8 +170,15 @@ export function contextFor(i: Input) {
   const tail = transcript.slice(-20);
   const earlier = transcript
     .slice(0, -20)
-    .filter((m) => m.direction === "inbound" && m.body.length > 28)
-    .slice(-5);
+    .filter(
+      (m) =>
+        m.direction === "inbound" &&
+        (m.body.length > 28 ||
+          /no visits?|remote|only|already|only text|don.t|instead|不用|不要|钥匙|不拆/i.test(
+            m.body,
+          )),
+    )
+    .slice(-8);
   const history = [...earlier, ...tail].map((m) => [
     m.direction === "inbound"
       ? "customer"
@@ -193,7 +211,7 @@ export type Context = ReturnType<typeof contextFor>;
 export function issuesFor(p: Plan, i: Input, c: Context) {
   const text = p.text.trim(),
     latest = c.latest;
-  const issues: string[] = [];
+  const issues: string[] = salesChecks(p, c);
   const client = c.history
     .filter((t) => t[0] === "customer")
     .map((t) => t[1])

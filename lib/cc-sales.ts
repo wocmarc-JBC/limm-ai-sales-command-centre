@@ -1,0 +1,217 @@
+import type { Context, Plan } from "./cc-ai-contract";
+
+// Evidence selectors for a single planner. Never write a customer reply here.
+// Only customer turns establish intent. An old assistant pitch cannot qualify a lead.
+const specialties =
+  /\b(?:micropil\w*|micro-pil\w*|piling|underpinning|pile caps?|foundation[s]?|bored piles?|soil report|geotechnical|structural calculations?)\b|桩基|地基|打桩/i;
+const competitor =
+  /\b(?:competitor|another (?:firm|company|contractor|quote|offer|bid)|someone else.s quote|other (?:firm|contractor|offer|quot\w*|company|bid|price)|compare (?:the |my |our |two )?(?:\w+ ){0,2}(?:quot\w*|bids?|prices?)|fair price|price (?:is )?fair|beat (?:that|their|this) price|more expensive|overpric\w*)\b|比价|别家报价|另一家报价|其他公司.{0,5}报价/i;
+const avoidVisit =
+  /\b(?:no (?:site )?(?:visit|meeting|calls?)s?|not (?:ready|available)|no (?:site |key )?access|no keys|(?:not|don.t|haven.t|without|before|awaiting|waiting for|yet to).{0,28}(?:the |my |our )?keys?\b|(?:no need|cannot|can.t|don.t|do not|prefer not|not).{0,16}(?:meet|visit|call|come (?:over|by|down))|(?:online|text|email|chat|whatsapp|remote|plans?) only|only (?:by |via )?(?:text|email|whatsapp)|just (?:here|browsing|exploring|comparing))\b|不(?:要|想|用|方便).{0,5}(?:见|约|上门|电话)|还没.{0,4}钥匙|先在这里|只想了解/i;
+const requested =
+  /\b(?:meet(?:ing)?|arrange (?:a )?(?:survey|visit|viewing)|appointment|site (?:survey|inspection|visit|check)|come (?:by|over|down|to (?:the|my|our) (?:house|flat|site|home))|visit (?:our|my|the) (?:site|home|place|unit|flat))\b|上门|预约|约时间|见面|现场看/i;
+const timing =
+  /\b(?:mon|tue[s]?|wed|thu(?:rs)?|fri|sat|sun)(?:day|nesday|sday)?\b|\b(?:this weekend|tomorrow|weekday|weekend|(?:1[0-2]|0?[1-9])(?:[:.][0-5]\d)?\s?(?:am|pm))\b|星期|周[一二三四五六日天]|明天|下午/i;
+const domains = [
+  [
+    "finishes",
+    /\b(?:wall tiles?|tiling|re-?til\w*|waterproof\w*|tiles?)\b|瓷砖|墙砖|防水/i,
+  ],
+  [
+    "structure",
+    /\b(?:a\s*&\s*a|rebuild|extensions?|beam|hack(?:ing)?|remov\w* (?:a |the )?wall|load.bearing)\b|拆墙|扩建|承重/i,
+  ],
+  [
+    "electrical",
+    /\b(?:socket\w*|wiring|rewir\w*|electrical|power points?|lighting)\b|电线|插座/i,
+  ],
+  [
+    "services",
+    /\b(?:drain\w*|pipe\w*|plumb\w*|sink|w[.]?c[.]?|water point\w*)\b|水管|排水/i,
+  ],
+  [
+    "kitchen",
+    /\b(?:kitchen\w*|cabinets?|carpentry|wardrobes?|counter ?tops?)\b|厨房|橱柜/i,
+  ],
+  ["bathroom", /\b(?:toilets?|bathrooms?|showers?)\b|卫生间|厕所|浴室/i],
+  [
+    "access",
+    /\b(?:occupied|live in|stay(?:ing)? (?:there|in)|elderly|parents|pets|kids|wheelchair|phases?|phasing)\b|老人|分期|住在/i,
+  ],
+  ["finish", /\b(?:paint\w*|flooring|parquet|wallpaper|vinyl)\b|地板|油漆/i],
+] as const;
+function topics(t: string) {
+  return domains.filter(([, re]) => re.test(t)).map(([k]) => k);
+}
+export function salesRead(c: Context) {
+  const client = c.history
+    .filter(([who]) => who === "customer")
+    .map(([, v]) => v)
+    .concat(c.latest);
+  const recent = client.slice(-7).join("\n");
+  const latest = c.latest;
+  const prev =
+    [...c.history].reverse().find(([who]) => who !== "customer")?.[1] || "";
+  const specialist = specialties.test(recent),
+    compare = competitor.test(
+      recent.replace(
+        /another contractor(?!.*(?:bid|offe?r|price|quote|quotation|charged|cost|rate|cheaper|expensive))/gi,
+        "",
+      ),
+    );
+  const remote =
+    avoidVisit.test(latest) ||
+    (client.some((v) => avoidVisit.test(v)) &&
+      !/\b(?:now (?:have|got) (?:my |the |our )?keys|now (?:ready|available) (?:for|to)|please (?:visit|come|arrange a visit))\b|现在可以上门/i.test(
+        latest,
+      ));
+  const receipt =
+    /(?:see|sent|got|receive\w*|come through|went through|uploaded|check|open|have).{0,32}(?:file|drawing|picture|plan|layout|document|pdf|photos?|attachment)|(?:plan|file|layout|drawing|document|pdf|photo).{0,28}(?:here|through|visible|received)|收到.{0,6}(?:图|文件|照片)/i.test(
+      latest,
+    ) &&
+    /(?:receive|got |you see|come through|went through|visible|you have|you open|收到|看到|打开)/i.test(
+      latest,
+    );
+  const preferred =
+    timing.test(latest) &&
+    (requested.test(latest) ||
+      /timing|preferred (?:time|day)|when|available|which day|visit|meet|时间/i.test(
+        prev,
+      ));
+  const schedule = !remote && (preferred || requested.test(latest));
+  const ready =
+    /(?:already |have |got |collected |with )(?:my |our |the )?keys\b|\b(?:vacant|empty unit|ready to start|site access|ready (?:to|for) (?:proceed|start|review)|ready now)\b|拿到钥匙|可以开工/i.test(
+      recent,
+    );
+  const current = topics(latest),
+    all = topics(recent);
+  const focus = specialist
+    ? "specialist"
+    : compare
+      ? "comparison"
+      : current[0] || all[0] || "scope";
+  const why =
+    /\b(?:why (?:you|choose|go with|limm|should|would)|different|stand out|advantage|better than|how (?:are you|can you help)|what sets)\b|什么不同|为什么选|优势/i.test(
+      latest,
+    );
+  const tender =
+    /(?:price|cost|quot(?:e|ation)|how much|charge|报价|价钱|多少钱)/i.test(
+      latest,
+    );
+  const pause =
+    /\b(?:thanks? only|i.ll (?:send|check|let you|confirm)|no rush|later|not yet|wait|already told|any update|as mentioned|wrong|actually|instead|no longer)\b|先等等|已经说|稍后/i.test(
+      latest,
+    );
+  const access =
+    ready &&
+    !remote &&
+    all.length > 0 &&
+    !!c.facts.property &&
+    !requested.test(prev);
+  const step = receipt
+    ? "receipt"
+    : pause
+      ? "respect"
+      : schedule
+        ? "preference"
+        : why && !specialist
+          ? "explain"
+          : specialist || compare
+            ? "verify"
+            : tender
+              ? "estimate"
+              : remote
+                ? "remote"
+                : access
+                  ? "invite"
+                  : c.facts.attachments
+                    ? "review"
+                    : "discover";
+  return {
+    step,
+    focus,
+    compare,
+    specialist,
+    remote,
+    preferred,
+    why,
+    multiscope: all.length >= 2,
+    ownerSupplies: client.some((t) =>
+      /\b(?:owner|i|we|homeowner) (?:will |to |can |am |are )?(?:supply|supplying|provide|providing|buy|buying) (?:the |all |my |own )*(?:tiles?)\b|自备.{0,2}砖/i.test(
+        t,
+      ),
+    ),
+    existingVisitAsk:
+      requested.test(prev) || /preferred (?:day|time)/i.test(prev),
+  };
+}
+export function salesChecks(p: Plan, c: Context) {
+  if (p.role !== "buyer" || ["quiet", "hold"].includes(p.move)) return [];
+  const r = salesRead(c),
+    text = p.text,
+    issues: string[] = [];
+  if (
+    /\b(?:cheapest|best price|lowest price|unbeatable|price match|award.winning|number one|no\.? 1|our (?:own )?(?:factory|in.house carpentry)|own (?:carpentry )?factory|in.house (?:factory|carpentry)|we guarantee|we promise|we are the best|licensed (?:contractor|builder)|complimentary consultation)\b|(?:save|discount|cheaper|reduce).{0,24}\d+\s*%|最低价|最便宜|自家工厂|保证省/i.test(
+      text,
+    )
+  )
+    issues.push("use_concrete_review_benefit_no_invented_claims");
+  const proposing =
+    /\b(?:when|what (?:day|time)|which day|how about|could we|can we|shall|would|like to|let.s|arrange|organise|check|set up|suggest|prefer|happy to|schedule|book).{0,50}(?:meet|visit|come (?:by|down|over)|drop by|site inspection|site survey|call you)|(?:visit|meet|come down|call you).{0,20}\?|(?:安排|建议|方便|什么时候|可以).{0,10}(?:上门|见面|约时间|打电话)/i.test(
+      text,
+    );
+  if (r.remote && (proposing || p.move === "meeting"))
+    issues.push("respect_remote_or_no_keys");
+  if (
+    (r.preferred || (r.existingVisitAsk && r.step !== "preference")) &&
+    /(?:when|what (?:day|time)|which (?:day|time)|preferred (?:timing|time|date)|when suits|什么时候方便)/i.test(
+      text,
+    )
+  )
+    issues.push("use_existing_preference_do_not_ask_again");
+  if (
+    /\b(?:works for us|we(?:.re| are) (?:available|free)|slot is yours|arranged for|booked you|will be there|visit is scheduled|you.re booked|let.s meet (?:at|on))\b|时间定了|已经约好/i.test(
+      text,
+    )
+  )
+    issues.push("team_verification_required");
+  if (
+    /\b(?:you |we )?(?:can |may )?(?:definitely|safely) (?:move|relocate|hack|remove)|\b(?:yes[ ,!]+)?(?:you|we) can (?:remove|hack|knock down|demolish) (?:this |the |a |that |your )?(?:beam|wall|column|pillar)|(?:foundation|beam|wall|structure|pile|partition).{0,24}(?:is safe|is sufficient|non.load.bearing|can be removed)|可以拆墙|可以拆除|肯定安全|可以放心拆/i.test(
+      text,
+    )
+  )
+    issues.push("review_before_any_structural_assurance");
+  if (
+    r.ownerSupplies &&
+    /(?:we.{0,12}(?:provide|supply|source).{0,8}tiles|include.{0,12}(?:supply of tiles|tile supply))|我们供砖/i.test(
+      text,
+    )
+  )
+    issues.push("respect_owner_supplied_tiles");
+  if (
+    r.compare &&
+    /(?:other|their|competitor|outside|quoted).{0,35}(?:is (?:fair|cheap|high|low|reasonable|expensive|overpriced)|includes? |excludes? |covers? |has allowed)|\b(?:fair price|too expensive|overcharging|can beat|match their)|合理的价格|报价偏高/i.test(
+      text,
+    )
+  )
+    issues.push("no_verdict_on_outside_price_or_inclusions");
+  if (
+    (r.compare || r.specialist) &&
+    (/\b\d+(?:[.,]\d+)?\s*(?:mm|cm|m|sqft|piles?|micropiles?|units?|nos?)\b|(?:\d+|一|二|三|四|五|六|七|八|九)[米根]|(?:we|i) (?:can|will) (?:quote|carry out|install|perform)|we do piling|will meet your needs/i.test(
+      text,
+    ) ||
+      p.permission)
+  )
+    issues.push(
+      "separate_third_party_terms_refer_to_estimator_no_numbers_or_consent",
+    );
+  if (
+    r.step === "receipt" &&
+    /(?:revised|updated|correct|latest|new) (?:floor ?plan|drawing|pdf|file|plan).{0,18}(?:is here|arrived|came through|received)|(?:received|got|have|see).{0,15}(?:revised|updated|correct|latest|new) (?:floor ?plan|drawing|file|pdf|plan)/i.test(
+      text,
+    ) &&
+    !/cannot|can.t|unable|haven.t|not (?:yet|sure)|don.t/i.test(text)
+  )
+    issues.push("version_unverified");
+  return issues;
+}

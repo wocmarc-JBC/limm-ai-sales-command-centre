@@ -90,7 +90,11 @@ globalThis.fetch = async (u, o) => {
       {
         finish_reason: "stop",
         message: {
-          content: JSON.stringify({ kind: response, confidence: "high" }),
+          content: JSON.stringify({
+            kind: response,
+            confidence: "high",
+            feature: "room_layout",
+          }),
         },
       },
     ],
@@ -145,6 +149,7 @@ const first = await reviewFile(f, scope, read),
 assert.equal(first.kind, "floor_plan", JSON.stringify(first));
 assert.equal(second.kind, "floor_plan", JSON.stringify(second));
 assert.equal(calls, 2);
+if (!real) assert.equal(first.feature, "room_layout");
 if (!real) {
   const note = synthetic("[WhatsApp image received]", 1);
   note.metadata = {

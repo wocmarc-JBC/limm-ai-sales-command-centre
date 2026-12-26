@@ -18,7 +18,7 @@ const tradeOffer = /\b(?:our services? (?:include |includes |are |is )?|(?:we|i)
 const materialsOffer = /\b(?:we|i|im|were|weve|our (?:company|factory|firm|team)) (?:are |am |is |a |an |the |also |can |direct |local |one of the |speciali[zs]e in |speciali[zs]es in |from |factory |currently ){0,5}(?:supply|suppl(?:ying|ies)|manufacture|manufacturing|distribute|sell|stock|produce|wholesale|export)\b|\b(?:we are|i am|im|were|as|from|we work as|we represent) (?:[a-z0-9]+ ){0,7}(?:suppliers?|distributors?|manufacturers?|stockists?|wholesalers?)\b|\b(?:our (?:full |latest |new |company |vinyl |product |tile |exclusive |updated ){0,3}(?:catalog(?:ue)?s?|products?|showroom|sample kits?|brochure|samples?|price list|rate card|pricing|factory|product range)|your (?:material |materials |product )?(?:sourcing|procurement|purchasing) (?:pic|manager|department|team|person|contact)|product sharing session|we (?:provide|offer) .{0,70}(?:services|solutions|products)|supplier (?:of|for) (?:tiles|stone|flooring|laminate|materials)|send (?:you|your team) (?:our |a )?(?:catalog(?:ue)?|samples?|price list))\b|(?:我们|我是|本公司|我司).{0,18}(?:供应商|供应|生产|批发|代理|推销|厂家|经销商)|(?:贵司|贵公司).{0,10}(?:采购负责人|产品目录)/;
 const seekingWork = /\b(?:looking for|seeking|need|any|have you got|find|want) (?:\w+ ){0,5}(?:works?|jobs?|projects?)\b|\b(?:we are|i am|im|were) (?:a |an )?(?:contractors?|builders?|tilers?|carpenters?|electricians?)\b|^(?:hi |boss )?(?:hacking|tiling|renovation|demolition|painting|carpentry|plumbing|electrical|construction)(?: (?:work|works|services?|job|jobs|projects?))?$|(?:老板.{0,6}工程|有工程吗)/;
 const tradeTopic = /\b(?:hacking|tiling|demolition|painting|carpentry|renovation|plumbing|electrical|jobs?|works?)\b/;
-const selfSupply = /\b(?:we|i) (?:can |will |are )?(?:supply|supplying|provide|providing|buy|buying|source|sourcing) (?:the |my |our )?(?:own |myself |ourselves )?(?:floor |wall )?(?:tiles?|materials?|lights?|sanitary ware|appliances|fittings|countertops?|stone)\b/;
+const selfSupply = /\b(?:we|i) (?:can |will |are )?(?:supply|supplying|provide|providing|buy|buying|source|sourcing) (?:all )?(?:the |my |our )?(?:own |myself |ourselves )?(?:floor |wall )?(?:tiles?|materials?|lights?|sanitary ware|appliances|fittings|countertops?|stone)\b/;
 const needSupplier = /\b(?:looking for|need|seeking|recommend|find|require|searching for) (?:\w+ ){0,4}(?:suppliers?|sub ?cons?|subcontractors?|manufacturers?|distributors?)\b/;
 // Outreach may include a property type, a price, or a request to meet.
 // Require language linking the offer to the sender, not just a trade name.
@@ -54,7 +54,8 @@ const sellerRole = (s: string): SenderDesk | null => {
 
 function buyerProvidesMaterials(current: string, buyer: boolean) {
   return selfSupply.test(current) && (/\b(?:supply|supplying|provide|providing|buy|buying|source|sourcing) (?:my |our )?own\b|\b(?:myself|ourselves|installation only|labour only)\b/.test(current) ||
-    (buyer && /\b(?:can you (?:quote )?install|i can supply|we will supply|i will supply)\b/.test(current)));
+    (buyer && /\b(?:can you (?:quote )?install|i can supply|we will supply|i will supply)\b/.test(current)) ||
+    (buyer && /\b(?:my|our|the) (?:condo|hdb|house|bathroom|unit|kitchen)\b/.test(current) && /\b(?:i.m only changing|im only changing|we want to replace|need to replace|for my own|can you install)\b/.test(current) && !/\b(?:catalogue|clients|to contractors|distributor|wholesale|sellers?)\b/.test(current)));
 }
 
 export function senderEvidence(content: NormalizedInboundContent, lead?: Lead | null) {
