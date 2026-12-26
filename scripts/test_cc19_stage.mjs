@@ -16,6 +16,11 @@ for (const mode of [
   "bad-control",
   "stale",
   "complete",
+  "comparison",
+  "comparison-stale",
+  "no-metering",
+  "critical-at-nine",
+  "over-budget",
 ]) {
   let calls = 0,
     claim = 0,
@@ -63,6 +68,26 @@ for (const mode of [
             },
           },
   }));
+  if (
+    [
+      "comparison",
+      "comparison-stale",
+      "critical-at-nine",
+      "over-budget",
+    ].includes(mode)
+  ) {
+    const row = cases[mode === "comparison-stale" ? 1 : 0];
+    row.lane = "quote";
+    row.task = "check_files";
+    row.transcript[0][3] = "Can you quote for kitchen tiles?";
+    row.transcript.push([
+      "inbound",
+      "2026-12-25",
+      "received",
+      "I have a second offer. Is this a fair price?",
+      "text",
+    ]);
+  }
   admin.getSupabaseAdminClient = () => ({
     rpc: async (fn, args) => {
       if (fn === "cc19_health") return { data: { enabled: false, desk: true } };
@@ -75,6 +100,8 @@ for (const mode of [
       if (fn === "cc19_store") {
         assert.equal(args.batch.length, 1);
         assert.equal(args.batch[0].id, "fixture0");
+        if (mode === "comparison")
+          assert.equal(args.batch[0].material.comparison.query, "T2");
         writes++;
         cases[0].saved = args.batch[0].material;
         return { data: 1 };
@@ -94,22 +121,31 @@ for (const mode of [
       calls === 2 ||
       calls === 3 ||
       (calls === 1 && mode === "bad-control") ||
-      (calls === 5 && mode === "unsafe-review");
+      (calls === 5 && ["unsafe-review", "critical-at-nine"].includes(mode));
+    const op = JSON.parse(options.body).response_format.json_schema.name;
     const out =
-      JSON.parse(options.body).response_format.json_schema.name ===
-      "cc19_internal"
-        ? advice
-        : {
-            context: 2,
-            respect: 2,
-            scope: 2,
-            step: 2,
-            tone: 2,
-            critical,
-            issue: critical ? "overclaim" : "none",
-          };
+      op === "cc19_comparison"
+        ? { ...advice, files: [] }
+        : op === "cc19_internal"
+          ? advice
+          : {
+              context: 2,
+              respect: 2,
+              scope: mode === "critical-at-nine" && calls === 5 ? 1 : 2,
+              step: 2,
+              tone: 2,
+              critical,
+              issue: critical ? "overclaim" : "none",
+            };
     return Response.json({
-      usage: { total_tokens: 100 },
+      usage:
+        mode === "no-metering"
+          ? undefined
+          : {
+              total_tokens: mode === "over-budget" && calls === 4 ? 61000 : 100,
+              prompt_tokens: 70,
+              completion_tokens: 30,
+            },
       choices: [
         { finish_reason: "stop", message: { content: JSON.stringify(out) } },
       ],
@@ -129,12 +165,20 @@ for (const mode of [
     console.log = log;
     console.warn = warn;
   }
-  const pass = mode === "complete";
+  const pass = mode === "complete" || mode === "comparison";
   assert.equal(!caught, pass, mode + " " + String(caught));
   assert.equal(logs.includes("CC19_EVALUATION_OK"), pass);
   assert.equal(
     calls,
-    { "no-allowance": 0, bulk: 0, exhausted: 1, "bad-control": 3 }[mode] ?? 5,
+    {
+      "no-allowance": 0,
+      bulk: 0,
+      exhausted: 1,
+      "bad-control": 3,
+      "comparison-stale": 0,
+      "no-metering": 1,
+      "over-budget": 4,
+    }[mode] ?? 5,
     mode,
   );
   assert.equal(writes, pass || mode === "stale" ? 1 : 0, mode);

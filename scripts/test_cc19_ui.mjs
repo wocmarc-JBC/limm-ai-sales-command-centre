@@ -74,6 +74,17 @@ try {
     assert.match(await p.locator("main").textContent(), /Walkway partition/);
     assert.equal(await p.locator("main a[href*='conversion=']").count(), 1);
     await check();
+    await open();
+    await card("staff");
+    assert.equal(await p.locator("[data-compare-review]").count(), 1);
+    assert.match(
+      await p.locator("main").textContent(),
+      /Estimator sign-off required/,
+    );
+    assert.match(await p.locator("main").textContent(), /Comparison T5/);
+    assert.match(await p.locator("main").textContent(), /Reference only/);
+    assert.equal(await p.locator("main a[href*='conversion=']").count(), 0);
+    await check();
     await open("?view=visits");
     await card("visit");
     assert.equal(
@@ -85,6 +96,15 @@ try {
     await check();
     console.log("layout", width, "PASS");
   }
+  // An edited link must never expose the regular quotation form or a different client.
+  await p.goto(base + "/leads/lead-001?conversion=" + "b".repeat(32), {
+    waitUntil: "networkidle",
+  });
+  assert.match(
+    await p.locator("main").textContent(),
+    /Quotation review unavailable/,
+  );
+  assert.equal(await p.locator("input[name=quotation_amount]").count(), 0);
   await open("?view=alerts");
   assert.match(await p.locator("main").textContent(), /Primary failed/);
   await open("?view=all");

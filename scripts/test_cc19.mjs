@@ -223,7 +223,11 @@ comparison(
   { ...context, turns: [{ role: "client", content: "Is this a fair price?" }] },
   draft,
 );
-check(draft.next.includes("fair") && draft.guide.includes("competitive"));
+check(
+  draft.next.includes("fair") &&
+    draft.guide === x.guide &&
+    !draft.next.includes("own quote"),
+);
 for (const content of [
   "STOP",
   "Don't message me",
@@ -334,7 +338,7 @@ const terms = prepare({
       "inbound",
       at(-90),
       "received",
-      "Driven micropiles 11 pieces estimated 20m depth",
+      "Please can you quote for driven micropiles 11 pieces estimated 20m depth",
       "text",
     ],
     [
@@ -348,7 +352,29 @@ const terms = prepare({
   ],
 });
 const cmp = structuredClone(x);
-comparison(terms, cmp);
+cmp.guide =
+  "Compare the outside piling inclusions after confirming the design.";
+cmp.lines = [
+  {
+    basis: "request",
+    source: "T1",
+    item: "Owner asks about 11 driven micropiles, estimated 20m depth",
+    check: "Check final schedule and site access.",
+  },
+  {
+    basis: "request",
+    source: "T2",
+    item: "Other offer mentions 150mm",
+    check: "Compare the competing scope against drawings.",
+  },
+];
+const cmpResult = comparison(terms, cmp);
+check(
+  cmpResult?.request === "T1" &&
+    cmpResult?.query === "T2" &&
+    cmpResult?.callback === "T3",
+);
+check(cmp.next.includes("own quote") && cmp.guide.includes("piling"));
 check(
   cmp.next.includes("3 days") &&
     cmp.lines[0].item.includes("11") &&

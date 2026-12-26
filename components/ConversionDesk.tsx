@@ -10,6 +10,7 @@ import {
   reasons,
   recovery,
   suggestions,
+  scopeForQuotation,
   time,
   type Board,
   type Case,
@@ -268,7 +269,9 @@ function Detail({
       {active && (
         <section className={panel}>
           <h2 className="font-semibold">
-            Preliminary scope · estimator review
+            {p?.comparison
+              ? "Price comparison · estimator review"
+              : "Preliminary scope · estimator review"}
           </h2>
           {p ? (
             <>
@@ -276,6 +279,32 @@ function Detail({
                 Unpriced working copy. T means message, F means file and p means
                 page. PDFs appear first, then images, each in receipt order.
               </p>
+              {p.comparison && (
+                <div
+                  className="mt-3 rounded-xl border border-command-line p-3 text-sm"
+                  data-compare-review
+                >
+                  <strong className="text-command-yellow">
+                    Estimator sign-off required
+                  </strong>
+                  <p className="mt-1">
+                    Check the original files against the buyer’s request.
+                    Outside terms remain reference material. This review cannot
+                    populate a quotation.
+                  </p>
+                  <p className={muted + " mt-2"}>
+                    {[
+                      p.comparison.request &&
+                        "Pricing request " + p.comparison.request,
+                      "Comparison " + p.comparison.query,
+                      p.comparison.callback &&
+                        "Callback " + p.comparison.callback,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                </div>
+              )}
               {p.stats.files > 0 && (
                 <p className="my-2 text-sm">
                   {p.stats.inspected}/{p.stats.files} files inspected ·{" "}
@@ -312,7 +341,9 @@ function Detail({
                         <p className={muted}>
                           {line.source} ·{" "}
                           {line.basis === "request"
-                            ? "Client request"
+                            ? p.comparison
+                              ? "Owner's pricing enquiry"
+                              : "Client request"
                             : line.basis === "drawing"
                               ? "Drawing or photo · verify"
                               : "Reference only"}
@@ -325,7 +356,7 @@ function Detail({
               ) : (
                 <p className="my-3 text-sm">No specific scope to price yet.</p>
               )}
-              {p.lines.length > 0 && edit && (
+              {edit && !!scopeForQuotation(c, c.id, c.version) && (
                 <a
                   className={gold}
                   href={

@@ -358,3 +358,32 @@ export function preferredAfter(note?: string) {
     (x[2] || "00")
   );
 }
+
+// The link and the receiving page enforce the same conditions. The server
+// re-reads the current board. A manually edited URL never imports another case.
+export function scopeForQuotation(
+  c: Case | null | undefined,
+  leadId: string,
+  version: string | undefined,
+) {
+  if (
+    !c ||
+    !version ||
+    c.version !== version ||
+    c.id !== leadId ||
+    !action(c) ||
+    !c.plan ||
+    c.plan.comparison ||
+    ![9, 10].includes(c.plan.grade)
+  )
+    return "";
+  return c.plan.lines
+    .filter(
+      (line) =>
+        line.basis === "request" &&
+        (/^T[1-9]\d*$/.test(line.source) || line.source === "Web"),
+    )
+    .map((line) => line.item.trim())
+    .filter(Boolean)
+    .join("\n");
+}

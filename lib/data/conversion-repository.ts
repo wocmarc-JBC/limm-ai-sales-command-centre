@@ -72,6 +72,18 @@ function demo(): Board {
                 "Review the scope already provided with staff before the conversation.",
               risk: "Check the latest record before proceeding.",
               preference: i === 1 ? "After 3.30 pm" : "",
+              comparison:
+                i === 5
+                  ? {
+                      query: "T5",
+                      request: "T2",
+                      callback: "T7",
+                      interval: "in two days",
+                      date: "",
+                      comparisonTurns: ["T5"],
+                      outsideTermsAreReferenceOnly: true,
+                    }
+                  : undefined,
               lines:
                 i === 0
                   ? [
@@ -82,7 +94,22 @@ function demo(): Board {
                         check: "Verify the wall finish on site",
                       },
                     ]
-                  : [],
+                  : i === 5
+                    ? [
+                        {
+                          item: "Kitchen counter replacement",
+                          source: "T2",
+                          basis: "request",
+                          check: "Verify length on site.",
+                        },
+                        {
+                          item: "Outside offer specifies a stone top",
+                          source: "T5",
+                          basis: "context",
+                          check: "Compare inclusions with the original offer.",
+                        },
+                      ]
+                    : [],
               stats: {
                 files: i === 0 ? 1 : 0,
                 skipped: 0,

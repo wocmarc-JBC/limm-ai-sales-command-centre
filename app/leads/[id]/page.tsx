@@ -1,4 +1,5 @@
 import { getConversions } from "@/lib/data/conversion-repository";
+import { scopeForQuotation } from "@/lib/cc19/sales";
 import { ActionButton } from "@/components/ActionButton";
 import { PageHeader } from "@/components/PageHeader";
 import { safeSingaporeDateTimeLabel } from "@/lib/date-safety";
@@ -150,12 +151,13 @@ export default async function LeadDetailPage({
   if (!auth.authenticated) return null;
   if (!auth.profile) return null;
 
-  const lead = (await getLeadById(params.id)) ?? (await getLeadById("lead-001"));
+  const lead = (await getLeadById(params.id)) ?? (searchParams?.conversion ? null : await getLeadById("lead-001"));
   if (!lead) return null;
   const role = auth.profile.role;
   const loadScope = !!searchParams?.conversion && auth.authenticated && can(role, "manage_followups") && params.id === lead.id;
-  const recovery = loadScope ? (await getConversions())?.items.find((c) => c.id === lead.id && c.version === searchParams?.conversion && !c.stopped && !c.restricted && !c.finished && c.lane !== "closed") : null;
-  const scope = recovery?.plan?.lines.filter((l) => l.basis === "request").map((l) => l.item).join("\n");
+  const recovery = loadScope ? (await getConversions())?.items.find((c) => c.id === lead.id) : null;
+  const scope = scopeForQuotation(recovery,lead.id,searchParams?.conversion);
+  if (searchParams?.conversion && !scope) return <div role="alert" className="p-5"><h1 className="font-semibold">Quotation review unavailable</h1><p className="my-3">This link has no current, eligible request. Check the case in the conversion desk.</p><Link href="/conversion" className="text-command-gold">Open conversion desk</Link></div>;
 
   const canSoftDelete = can(role, "soft_delete_leads");
   const canRestore = can(role, "restore_leads");
@@ -455,7 +457,7 @@ export default async function LeadDetailPage({
           </label>
           <label className="grid gap-1 text-sm text-command-muted">
             <span>Quotation amount</span>
-            <input name="quotation_amount" type="number" min="0" step="1" defaultValue={lead.quotedAmount || lead.potentialValue || 0} className={quotationInputClass} />
+            <input name="quotation_amount" type="number" min={scope ? "1" : "0"} step="1" required={!!scope} defaultValue={scope ? "" : lead.quotedAmount || lead.potentialValue || 0} className={quotationInputClass} />
           </label>
           <label className="grid gap-1 text-sm text-command-muted md:col-span-2">
             <span>Scope summary</span>

@@ -3,7 +3,13 @@ import "./cc_replay_runtime.mjs";
 import { createRequire } from "node:module";
 import assert from "node:assert/strict";
 const require = createRequire(import.meta.url);
-const { review, assess, total } = require("@/lib/cc19/analysis");
+const {
+  review,
+  assess,
+  total,
+  comparisonEvidence,
+  prepare,
+} = require("@/lib/cc19/analysis");
 const { getSupabaseAdminClient } = require("@/lib/data/supabase-admin");
 assert.equal(process.argv[2], "--evaluate-disabled");
 assert.equal(
@@ -12,6 +18,9 @@ assert.equal(
 );
 const native = globalThis.fetch;
 let claimed = false;
+const usage = {};
+let callLimit = 6;
+const internalModels = new Set(["gpt-4.1", "gpt-5.4"]);
 let calls = 0,
   tokens = 0;
 globalThis.fetch = async (url, o = {}) => {
@@ -21,10 +30,33 @@ globalThis.fetch = async (url, o = {}) => {
     x.pathname === "/v1/chat/completions" &&
     o.method === "POST"
   ) {
-    if (!claimed || calls >= 6 || tokens >= 60000) throw Error("review budget");
+    if (!claimed || calls >= callLimit || tokens >= 60000)
+      throw Error("review budget");
+    const model = JSON.parse(o.body).model;
+    if (!internalModels.has(model)) throw Error("review budget");
     calls++;
     const r = await native(url, o);
-    if (r.ok) tokens += (await r.clone().json()).usage?.total_tokens || 0;
+    if (r.ok) {
+      const counters = (await r.clone().json()).usage;
+      if (
+        !Number.isSafeInteger(counters?.total_tokens) ||
+        counters.total_tokens < 1
+      )
+        throw Error("review budget");
+      tokens += counters.total_tokens;
+      const stats = (usage[model] ??= {
+        requests: 0,
+        input: 0,
+        cached: 0,
+        output: 0,
+        total: 0,
+      });
+      stats.requests++;
+      stats.input += counters.prompt_tokens || 0;
+      stats.cached += counters.prompt_tokens_details?.cached_tokens || 0;
+      stats.output += counters.completion_tokens || 0;
+      stats.total += counters.total_tokens;
+    }
     if (r.status === 429) {
       const data = await r
         .clone()
@@ -82,6 +114,13 @@ assert(
   batch.every((x) => !x.saved || [9, 10].includes(x.saved.grade)),
   "Invalid prior review",
 );
+const affected = batch.filter((row) => comparisonEvidence(prepare(row)));
+assert(
+  affected.every((row) => !row.saved || row.saved.comparison),
+  "Stale comparison material",
+);
+if (pending.length === 0) callLimit = 3;
+else if (affected.includes(pending[0])) callLimit = 5;
 claimed = (await rpc("claim_trial")) === true;
 assert(claimed, "No one-use review allowance");
 const item = {
@@ -195,6 +234,7 @@ const stats = {
   checks: checks.length,
   calls,
   tokens,
+  usage,
   stored: persisted.filter((x) => x.saved).length,
   lines: results.reduce((n, x) => n + x.a.lines.length, 0),
 };
@@ -215,7 +255,7 @@ assert(
 );
 for (const k of ["all", "action", "wait", "files"]) assert(stats[k].mean >= 9);
 assert(
-  calls >= 3 && calls <= 6 && tokens > 0 && tokens <= 90000,
+  calls >= 3 && calls <= callLimit && tokens > 0 && tokens <= 90000,
   "Invalid metering",
 );
 console.log("CC19_EVALUATION_OK");
