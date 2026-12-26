@@ -103,6 +103,9 @@ export function salesRead(c: Context) {
       latest,
     );
   const access =
+    /what(?:.s| is| should we do| would be)? (?:the )?next|how (?:do|can|should) (?:i|we) (?:proceed|start)|ready to (?:start|proceed)|下一步/i.test(
+      latest,
+    ) &&
     ready &&
     !remote &&
     all.length > 0 &&
@@ -213,5 +216,35 @@ export function salesChecks(p: Plan, c: Context) {
     !/cannot|can.t|unable|haven.t|not (?:yet|sure)|don.t/i.test(text)
   )
     issues.push("version_unverified");
+  if (
+    r.step === "invite" &&
+    !/site (?:review|visit|check|survey)|visit|walk.?through|上门|现场/i.test(
+      text,
+    )
+  )
+    issues.push(
+      "offer_an_optional_site_review_to_check_one_detail_do_not_book",
+    );
+  if (
+    /\b(?:keep|ensure|guarantee|always have|maintain).{0,70}(?:usable|available|at all times|access throughout)|(?:no|without any) (?:disruption|downtime)|(?:always|definitely) (?:usable|available)|随时可用|保证.{0,10}正常使用/i.test(
+      text,
+    )
+  )
+    issues.push("ask_team_to_check_phasing_never_guarantee_continuous_use");
+  if (
+    !c.facts.attachments &&
+    /(?:haven.t|have not|didn.t|never|not) (?:yet )?(?:receive|got)|(?:no (?:file|pdf|drawing|plan|photo)).{0,12}(?:arrived|received)|didn.t (?:come|go) through|没有收到|没收到/i.test(
+      text,
+    )
+  )
+    issues.push("uncertain_file_say_cannot_verify_receipt_never_claim_absence");
+  if (
+    (text.match(/\b(?:send|share|provide|forward|upload)\b/gi) || []).length >
+      1 &&
+    /\?/.test(text) &&
+    (text.match(/\b(?:plan|drawing|layout|photo|sketch)\w*\b/gi) || [])
+      .length >= 2
+  )
+    issues.push("ask_once_only");
   return issues;
 }

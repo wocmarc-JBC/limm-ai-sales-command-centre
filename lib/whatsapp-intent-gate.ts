@@ -449,7 +449,10 @@ export function classifyConversationIntent(input: {
     if (classified.intent === "unclear_intent" && chinese)
       suggestedReply = "您好，请问您是需要我们帮忙装修，还是想向我们提供材料或施工服务？";
     if (classified.intent === "recruitment_job_enquiry")
-      suggestedReply = chinese ? "谢谢您联系 LIMM Works。求职信息已收到，目前还不能确认是否有合适的空缺。" :
+      suggestedReply = /applying|application|申请|应聘/i.test(normalizedContent.currentText)
+        ? (chinese ? "感谢您应聘 LIMM Works。我们已收到您的求职信息。如需进一步沟通，团队会在这里联系您。" :
+           "Thank you for your interest in joining LIMM Works. We’ve received your application message. Our team can follow up here if there’s a suitable opening.")
+        : chinese ? "谢谢您联系 LIMM Works。求职信息已收到，目前还不能确认是否有合适的空缺。" :
         "Thanks for your interest in working with LIMM Works. We’ve received your enquiry, but we can’t confirm any vacancies here.";
     if (classified.intent === "vendor_supplier_solicitation") {
       if (classified.deskSection === "job_subcon")

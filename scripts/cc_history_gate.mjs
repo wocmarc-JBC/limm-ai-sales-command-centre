@@ -743,7 +743,7 @@ try {
     }, {}),
   ).sort((x, y) => y[1] - x[1]);
   console.log("CC_LOWS", JSON.stringify(top.slice(0, 12)));
-  const sales = salesReport(all);
+  const sales = salesReport(buyers);
   console.log("CC_SALES", JSON.stringify(sales));
   console.log("CC_USAGE", attempts, tokens, inTokens, outTokens, cached);
   const pass =
