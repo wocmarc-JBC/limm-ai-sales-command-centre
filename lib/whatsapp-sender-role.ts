@@ -55,7 +55,7 @@ const sellerRole = (s: string): SenderDesk | null => {
 function buyerProvidesMaterials(current: string, buyer: boolean) {
   return selfSupply.test(current) && (/\b(?:supply|supplying|provide|providing|buy|buying|source|sourcing) (?:my |our )?own\b|\b(?:myself|ourselves|installation only|labour only)\b/.test(current) ||
     (buyer && /\b(?:can you (?:quote )?install|i can supply|we will supply|i will supply)\b/.test(current)) ||
-    (buyer && /\b(?:my|our|the) (?:condo|hdb|house|bathroom|unit|kitchen)\b/.test(current) && /\b(?:i.m only changing|im only changing|we want to replace|need to replace|for my own|can you install)\b/.test(current) && !/\b(?:catalogue|clients|to contractors|distributor|wholesale|sellers?)\b/.test(current)));
+    (buyer && /\b(?:my|our|the) (?:condo|hdb|house|bathroom|unit|kitchen)\b/.test(current) && /\b(?:i.m only changing|im only changing|we want to replace|need to replace|for my own|can you install|(?:i|we) (?:want|need|would like|am looking for|are looking for) (?:a |an )?(?:quote|quotation) for (?:my|our) (?:condo|hdb|house|bathroom|unit|kitchen))\b/.test(current) && !/\b(?:catalogue|clients|to contractors|distributor|wholesale|sellers?)\b/.test(current)));
 }
 
 export function senderEvidence(content: NormalizedInboundContent, lead?: Lead | null) {

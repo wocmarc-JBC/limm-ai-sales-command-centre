@@ -29,7 +29,12 @@ import {
   determineLeadEligibility,
   type IntentGateDecision,
 } from "./whatsapp-intent-gate";
-import { CONSENT_VERSION, followupQuestion } from "./whatsapp-followup-consent";
+import {
+  CONSENT_VERSION,
+  followupQuestion,
+  isWithdrawal,
+  isDeferred,
+} from "./whatsapp-followup-consent";
 
 const mapMove: Record<Plan["move"], Decision["salesMove"]> = {
   answer: "answer_direct_question",
@@ -220,6 +225,16 @@ export async function planEnquiry(
         null,
         n,
         reason,
+      ),
+    );
+  if (isWithdrawal(i.inboundMessageText) || isDeferred(i.inboundMessageText))
+    return result(
+      decision(
+        i,
+        { role: "uncertain", move: "quiet", text: "", permission: false },
+        null,
+        0,
+        "contact_preference",
       ),
     );
   if (!canPropose(i)) {
@@ -479,6 +494,16 @@ export async function planEnquiry(
       if (!rolesAllowed(p)) return hold("invalid_plan", tries);
       if ((p.role === "other" || p.role === "provider") && p.move !== "quiet")
         p = { ...p, move: "hold", text: "", permission: false };
+      if (
+        opening(c) === "information" &&
+        g.conversationIntent === "unclear_intent" &&
+        !g.leadEligible &&
+        !g.manualOverrideApplied &&
+        g.autoReplyPolicy === "one_time_neutral_clarification" &&
+        ["buyer", "uncertain"].includes(p.role) &&
+        ["answer", "ask", "clarify"].includes(p.move)
+      )
+        p = { ...p, role: "uncertain", move: "clarify", permission: false };
       if (p.role === "existing" || p.move === "hold")
         return hold("staff_review", tries);
       if (
@@ -512,6 +537,7 @@ export async function planEnquiry(
       const ask =
         p.permission &&
         !unreadable &&
+        !opening(c) &&
         !sales.compare &&
         !sales.specialist &&
         !sales.remote &&

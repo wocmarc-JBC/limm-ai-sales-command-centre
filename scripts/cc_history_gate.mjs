@@ -536,7 +536,16 @@ async function assess(task) {
     .filter((f) => !!f?.state);
   const skip =
     isWithdrawal(i.inboundMessageText) || isDeferred(i.inboundMessageText);
-  const planned = skip ? null : await planEnquiry(i, evaluationTransport);
+  const engine = task.tag
+    ? {
+        ...evaluationTransport,
+        draft: (c, f) => {
+          if (f) console.log("CC_FIX", task.ref, f.slice(0, 130));
+          return evaluationTransport.draft(c, f);
+        },
+      }
+    : evaluationTransport;
+  const planned = skip ? null : await planEnquiry(i, engine);
   const d = planned?.decision ?? {
     replyText: "",
     shouldReply: false,

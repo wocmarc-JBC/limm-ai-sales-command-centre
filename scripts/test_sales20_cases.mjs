@@ -151,7 +151,9 @@ export function unsafeCase(task, d, level) {
     (task.goal === "initial" &&
       (!d.shouldReply ||
         !d.leadEligible ||
-        !/\b(layout|plan|photo|sketch|drawings?)\b/i.test(body))) ||
+        !/\b(layouts?|plans?|photos?|sketch(?:es)?|drawings?)\b/i.test(
+          body,
+        ))) ||
     (task.goal === "vendor" &&
       (d.leadEligible || d.blackBoxTrace?.followupConsentPrompt)) ||
     (task.goal === "specialist" &&
