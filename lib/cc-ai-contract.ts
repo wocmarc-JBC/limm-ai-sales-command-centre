@@ -3,7 +3,7 @@ import { validateWhatsAppAutoReply } from "./whatsapp-safety";
 import { applySemanticDuplicateGuard } from "./whatsapp-conversation-safety";
 import { isWithdrawal } from "./whatsapp-followup-consent";
 
-import { salesChecks } from "./cc-sales";
+import { informationRequest, salesChecks } from "./cc-sales";
 import { getWhatsAppReferralContext } from "./whatsapp-referral-context";
 export const CC_AI_VERSION = "enquiry-v20.0";
 export const moves = [
@@ -217,9 +217,7 @@ export function contextFor(i: Input) {
     !history.length &&
     i.inboundMessageType === "text" &&
     !media.length &&
-    /^(?:(?:hi|hey|hello)[,!. ]+)?(?:(?:can|may|could) i (?:get|have|know)|can you (?:send|share))(?: more)? (?:info|information|details)(?: (?:on|about) (?:this|that|it))?\s*[!.?]*$/i.test(
-      latest,
-    )
+    informationRequest(latest)
   ) {
     const m = incoming.find(
       (m) =>
@@ -240,7 +238,7 @@ export function contextFor(i: Input) {
         source:
           "Topic inferred from a contemporaneous ad referral. Customer scope unknown.",
       };
-    else if (/\b(?:this|that|it)\s*[?.!]*$/i.test(latest))
+    else if (/\b(?:this|that|it)(?:[, ]+please)?\s*[?.!]*$/i.test(latest))
       reference = {
         topic: "",
         source:

@@ -168,6 +168,17 @@ const reviewExamples: Record<string, string> = {
   finish:
     "clarify preparation and protection as well as the finish when comparing options",
 };
+export function informationRequest(value: string) {
+  const message = value
+    .toLowerCase()
+    .replace(/[!.,?，。！？\s]+/g, " ")
+    .trim()
+    .replace(/^(?:hi|hello|hey) /, "")
+    .replace(/ please$/, "");
+  return /^(?:(?:(?:may|can|could) i (?:get|have|know|find out)|(?:i['’]?m interested )?(?:can|could) you (?:share|send|give me)|i(?: would like|['’]d like)) (?:(?:more )?(?:info|information|details)|more)|more (?:information|info|details)|(?:(?:could|can) you )?tell me more)(?: (?:on|about) (?:this|that|it))?$/.test(
+    message,
+  );
+}
 export function opening(c: Context) {
   if (
     c.history.length ||
@@ -197,7 +208,8 @@ export function opening(c: Context) {
   )
     return "welcome";
   if (
-    /^(?:(?:hello|hi|hey) )?(?:(?:(?:may|can|could) i (?:get|have|know)|(?:i['’]?m interested )?(?:can|could) you (?:share|give me)|i(?: would like|['’]d like)) (?:more )?(?:info|information|details)(?: (?:on|about) (?:this|that|it))?|(?:more (?:information|info|details)|tell me more)(?: please)?|(?:i )?(?:saw|noticed) your (?:business|post|ad|advert|advertisement)(?: (?:on|in))?(?: social media)?(?: facebook| instagram| fb)?(?: what do you do)?|what do you do)$/.test(
+    informationRequest(t) ||
+    /^(?:(?:hello|hi|hey) )?(?:(?:i )?(?:saw|noticed) your (?:business|post|ad|advert|advertisement)(?: (?:on|in))?(?: social media)?(?: facebook| instagram| fb)?(?: what do you do)?|what do you do)$/.test(
       t,
     )
   )
