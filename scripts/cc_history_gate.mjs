@@ -541,7 +541,15 @@ async function assess(task) {
         ...evaluationTransport,
         draft: (c, f) => {
           if (f) console.log("CC_FIX", task.ref, f.slice(0, 130));
-          return evaluationTransport.draft(c, f);
+          return evaluationTransport.draft(c, f).then((p) => {
+            if (task.goal === "information")
+              console.log(
+                "CC_EXAMPLE",
+                task.ref,
+                p.text.slice(0, 330).replace(/\s+/g, " "),
+              );
+            return p;
+          });
         },
       }
     : evaluationTransport;
