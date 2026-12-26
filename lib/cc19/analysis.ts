@@ -250,6 +250,25 @@ export async function assess(context: View, x: Advice, images: Frame[]) {
     throw Error("grade");
   return g;
 }
+export function comparison(d: View, x: Advice) {
+  const priceCheck = d.turns.some(
+    (t) =>
+      t.role === "client" &&
+      /\b(fair (?:price|quote)|compare (?:this|the|our) (?:price|quote)|competitive (?:quote|price)|is (?:it|this|that) (?:expensive|reasonable|overpriced))\b|价格合理/i.test(
+        t.content,
+      ),
+  );
+  if (!priceCheck || d.quoted || d.lane === "watch") return;
+  // The deliverable is a comparison of the outside offer, not simply a new estimate.
+  const obligations = validText(d.staff, 231, 12)
+    ? d.staff
+    : "Verify the earlier promised review and any reply before proceeding.";
+  x.next =
+    obligations +
+    " The estimator owes a direct answer on whether the supplied price is fair for the same scope and exclusions.";
+  x.guide =
+    "Explain the like-for-like comparison and whether the team can improve the offer, once verified. Avoid quoting a figure without approval.";
+}
 export async function review(p: Packet, attempts = 3) {
   const d = prepare(p);
   if (
@@ -285,6 +304,8 @@ export async function review(p: Packet, attempts = 3) {
           duty +
           " Check the supplied specifications and inclusions, then verify the client received the result.";
       }
+      comparison(d, x);
+      validate(x, d, frames);
       const g = await assess(d, x, frames);
       if (!g.critical && total(g) >= 9)
         return {
