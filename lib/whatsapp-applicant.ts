@@ -16,22 +16,25 @@ const fold = (s: string) =>
 const cvTerm =
   /\b(?:cv|c v|resume|curriculum vitae|biodata|job application)\b|个人简历|简历|履歷|履历|求职信/;
 const tradeFile =
-  /\b(?:quotation|quote|estimate|contract|works?|invoice|floor ?plan|site plan|layout|drawing|schedule|renovation|tender|catalog(?:ue)?|proposal|supplier|product|brochure|price list|sample|template|example file|permit|cctv|specifications?|variation|electrical|valve|purchase order|progress|checklist|report)\b|报价|户型图|平面图|施工图/;
+  /\b(?:quotation|quote|estimate|contract|works?|invoice|floor ?plan|site plan|layout|drawing|schedule|renovation|tender|catalog(?:ue)?|proposal|supplier|product|brochure|price list|sample|template|example file|permit|cctv|specifications?|variation|electrical(?! (?:engineer|supervisor|technician|foreman))|resume (?:the )?(?:project|construction|site|installation|repair)|valve|purchase order|progress|checklist|report)\b|报价|户型图|平面图|施工图/;
 const staffing =
   /\b(?:our (?:workers?|candidates?|staff|profiles?|manpower)|manpower (?:supply|agency|services?)|staffing (?:agency|solutions|company|services?)|recruitment (?:agency|firm|services?|consultant)|employment agency|recruiter|we (?:are hiring|(?:supply|provide|can supply|can provide|offer) (?:skilled |trained |experienced )?(?:workers?|manpower|labour|candidates?|staff))|candidates cvs?|cvs of|supply (?:workers?|manpower))\b|人力中介|人力供应|提供工人/;
 const negated =
   /\b(?:not|dont|no longer|never) (?:a |an |want |currently |interested in |looking for |applying for ){0,4}(?:job|work|employment|vacancy|applicant|applying|seeking)|\b(?:your|manager[s]?|staff|contractor[s]?|candidates) (?:cv|resume)\b|不是求职|不找工作/;
 const purchasing =
-  /\b(?:(?:quote|quotation|estimate) (?:us |me |for )|(?:my|our) (?:home|flat|unit|condo|apartment|hdb|renovation|kitchen|bathroom) (?:needs?|renovation|quote|project)|(?:can you|could you|looking for someone to) (?:renovate|install|quote|hack|redo|repair))|装修我|帮我装修/;
+  /\b(?:(?:on|at|for|in) my (?:home|house|condo|kitchen|bathroom|hdb|unit|flat)\b|(?:quote|quotation|estimate) (?:us |me |for )|(?:my|our) (?:home|flat|unit|condo|apartment|hdb|renovation|kitchen|bathroom) (?:needs?|renovation|quote|project)|(?:can you|could you|looking for someone to) (?:renovate|install|quote|hack|redo|repair))|装修我|帮我装修/;
 const vacancy =
   /\b(?:can|could|may|shall|should|where (?:can|do)) i (?:send|share|submit|email|forward|drop|attach|upload) (?:in )?(?:my |a )?(?:cv|resume|application)\b|\b(?:are you hiring|any (?:job )?(?:vacancy|vacancies|openings?)|do you have (?:any )?(?:jobs|vacancies))\b|请问.{0,8}招聘|招人吗/;
 const personal =
-  /\b(?:i |im |i am |i would like to |id like to |writing to |wish to |want to |to |interested in )(?:apply|applying|be considered) (?:as |for (?!a permit|approval|a loan|renovation|a renovation|permission|an extension|a quotation))(?:(?:a|an|the|your|advertised|vacant) )?(?:(?:[a-z]+ ){0,6}(?:position|role|job|post|vacancy|opening|internship|opportunity)|(?:a |an )?(?:architectural |interior |graphic |site |project |assistant |senior |junior |general |quantity |civil |electrical |design |construction ){0,3}(?:designer|draughtsman|architect|supervisor|manager|engineer|carpenter|electrician|plumber|intern|painter|tiler|worker|surveyor|coordinator|drafter|estimator))\b|\b(?:job application|application for (?:the |an? )?(?:[a-z]+ ){0,5}(?:position|vacancy|role|job)|(?:like|wish|want|hoping) to join (?:limm works|your (?:company|team|firm))|(?:here is|heres|please find|attached|sharing|sending|enclosed|submitting|find attached) (?:my |the |my updated )?(?:cv|resume|curriculum vitae)|my (?:updated )?(?:cv|resume) (?:for|is attached|and portfolio))\b|^(?:my )?(?:cv|resume|curriculum vitae)(?: attached)?$|应聘|求职|申请.{0,12}(?:职位|岗位)|我的简历/;
+  /\b(?:apply|applying|be considered) (?:as |for (?!a permit|approval|a loan|renovation|a renovation|permission|an extension|a quotation))(?:(?:a|an|the|your|advertised|vacant) )?(?:(?:[a-z]+ ){0,6}(?:position|role|job|post|vacancy|opening|internship|opportunity)|(?:a |an )?(?:architectural |interior |graphic |site |project |assistant |senior |junior |general |quantity |civil |electrical |design |construction ){0,3}(?:designer|draughtsman|architect|supervisor|manager|engineer|carpenter|electrician|plumber|intern|painter|tiler|worker|surveyor|coordinator|drafter|estimator))\b|\b(?:job application|application for (?:the |an? )?(?:[a-z]+ ){0,5}(?:position|vacancy|role|job)|(?:like|wish|want|hoping) to join (?:limm works|your (?:company|team|firm))|(?:here is|heres|please find|attached|sharing|sending|enclosed|submitting|find attached) (?:my |the |my updated )?(?:cv|resume|curriculum vitae)|my (?:updated )?(?:cv|resume) (?:for|is attached|and portfolio))\b|^(?:my )?(?:cv|resume|curriculum vitae)(?: attached)?$|\b(?:i am|im) interested in (?:an? |the |your )?(?:(?:[a-z]+ ){1,5}(?:position|role|vacancy)|internship)\b|^个人简历|应聘|求职|申请.{0,12}(?:职位|岗位)|我的简历/;
 
 export function cvName(value: string) {
   const name = value.normalize("NFKC").trim().split(/[\\/]/).pop() || "";
   if (!/\.(?:pdf|docx?|odt|rtf|png|jpe?g)$/i.test(name)) return false;
-  const stem = fold(name.replace(/\.[^.]+$/, ""));
+  const stem = fold(name.replace(/\.[^.]+$/, "")).replace(
+    /\b(cv|resume)(20\d\d)\b/g,
+    "$1 $2",
+  );
   return (
     cvTerm.test(stem) &&
     !tradeFile.test(stem.replace(/\blimm works\b/g, "")) &&
@@ -108,7 +111,8 @@ export function applicantSignal(c: NormalizedInboundContent, l?: Lead | null) {
         s,
       ),
     ) ||
-      (Array.isArray(l.conversationSafetyState?.acknowledgedIntents) &&
+      (l.conversationSafetyState?.applicantAcknowledgement !== "vacancy" &&
+        Array.isArray(l.conversationSafetyState?.acknowledgedIntents) &&
         l.conversationSafetyState.acknowledgedIntents.includes(
           "recruitment_job_enquiry",
         )))

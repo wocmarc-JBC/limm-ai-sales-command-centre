@@ -466,7 +466,14 @@ export async function planEnquiry(
     !c.facts.property &&
     !c.facts.addressOnFile &&
     !c.facts.attachments &&
-    !c.history.length &&
+    c.history.length <= 1 &&
+    c.history.every(
+      ([who, body]) =>
+        who === "customer" &&
+        /^(?:hi(?: there)?|hello|hey|good (?:morning|afternoon|evening)|您好|你好)[\s,.!，。！]*$/i.test(
+          body.trim(),
+        ),
+    ) &&
     !c.facts.budgetOnFile &&
     !c.facts.timeOnFile &&
     (/^\[WhatsApp document received\]$/i.test(i.inboundMessageText.trim()) ||

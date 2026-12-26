@@ -85,12 +85,23 @@ const checkJob = async (list) => {
   ok(/shortlist|入围|合适|甄选/i.test(d.replyText), name + " next step");
 };
 for (const v of [
+  ["Applying for a position as a quantity surveyor"],
+  ["Hi, applying for the position of designer"],
+  ["I saw your job ad. I am interested in the Interior Designer position."],
+  [
+    "I'm an interior designer applying for a job. Here's my portfolio of condo kitchens.",
+  ],
+  ["Applying as an interior designer"],
+  ["个人简历 张三"],
+  [doc("scan.pdf", "CV")],
   [doc("CV_Example_Updated_2026.pdf")],
   [doc("Sarah Wong – Résumé.pdf")],
   [doc("curriculum_vitae-John.docx")],
   [doc("个人简历.pdf")],
   [doc("CV.PDF")],
   [doc("Architect CV (2).pdf")],
+  [doc("Electrical_Engineer_CV.pdf")],
+  [doc("Jan_CV2026.pdf")],
   [doc("scan.pdf", "My CV for the interior designer position")],
   [
     "I am writing to apply for an Interior Designer / Architectural Designer position with LIMM Works.",
@@ -116,12 +127,18 @@ for (const v of [
 ])
   await checkJob(v);
 for (const list of [
+  ["I saw your renovation ad. Are you hiring a designer to work on my home?"],
+  ["Hi applying for a renovation permit"],
+  ["I'm not applying for a job. Can you quote for the bathroom?"],
+  ["I'm interested in the position of the sink in my kitchen."],
   [doc("floor_plan.pdf")],
   [doc("CV-01_floor_plan.pdf")],
   [doc("CCTV-layout.pdf")],
   [doc("CV-02.pdf")],
   [doc("ACV-valves.pdf")],
   [doc("Resume_works_schedule.pdf")],
+  [doc("resume_project.pdf")],
+  [doc("CV-electrical-layout.pdf")],
   [doc("Project Portfolio.pdf")],
   ["I want to resume my renovation."],
   ["Can we resume work at my condo?"],
@@ -203,12 +220,32 @@ for (const msg of [
     "durable single acknowledgement",
   );
 }
+const thanks = await view(["Are you hiring?", "Thank you"], {
+  conversationIntent: JOB,
+  conversationRoute: "recruitment_review",
+  deskSection: "job_subcon",
+  conversationSafetyState: {
+    acknowledgedIntents: [JOB],
+    applicantAcknowledgement: "vacancy",
+  },
+});
+ok(
+  !thanks.d.shouldReply,
+  "a vacancy question followed by thanks is not a submission",
+);
 const muted = await view([doc("CV.pdf")], { botPaused: true });
 ok(!muted.d.shouldReply, "manual pause");
 const blank = await view([doc("document.pdf")]);
 ok(
   !blank.d.shouldReply && blank.tier.notifyMarcus && !blank.tier.pauseRequired,
   "unidentified first file stays reviewable",
+);
+const greeting = await view(["Hi!", doc("document.pdf")]);
+ok(
+  !greeting.d.shouldReply &&
+    greeting.tier.notifyMarcus &&
+    !greeting.tier.pauseRequired,
+  "unidentified first document after greeting remains reviewable",
 );
 const other = prepare([doc("Portfolio.pdf")]);
 other.previousMessages.unshift({ ...row(doc("CV.pdf"), 1), leadId: "another" });
