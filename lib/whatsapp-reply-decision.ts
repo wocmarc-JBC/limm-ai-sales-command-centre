@@ -1,4 +1,5 @@
 import { CONSENT_VERSION, followupQuestion } from "@/lib/whatsapp-followup-consent";
+import { isSubmission, APPLICANT_POLICY } from "./whatsapp-applicant";
 import type { Lead, LeadMessage } from "@/lib/types";
 import {
   applyHumanTakeoverGuard,
@@ -341,6 +342,10 @@ function nonSalesDecision(
       plannerVersion: WHATSAPP_INTENT_GATE_VERSION,
       primarySalesMove: shouldReply ? (isClarification ? "clarify_conversation_intent" : "route_non_sales") : "suppress_unsafe_conversation",
       templateId: `v10.2:${gate.autoReplyPolicy}`,
+      ...(gate.conversationIntent==="recruitment_job_enquiry"?{
+        applicantPolicy:APPLICANT_POLICY,
+        applicantAcknowledgement:isSubmission(gate)?"submission":"vacancy"
+      }:{}),
       acknowledgementAlreadySent: plan.acknowledgementAlreadySent,
       acknowledgementIntent: shouldReply ? plan.acknowledgementIntent : null,
       semanticDuplicateGuard: semantic,

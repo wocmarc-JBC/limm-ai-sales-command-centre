@@ -644,6 +644,7 @@ export async function recordConversationSafetyOutcome(input: {
   providerMessageId: string;
   conversationIntent: IntentGateDecision["conversationIntent"];
   acknowledgementIntent?: IntentGateDecision["conversationIntent"] | null;
+  applicantAcknowledgement?: "vacancy"|"submission";
   replySent?: boolean;
   semanticDuplicateBlocked?: boolean;
   unrelatedReplyBlocked?: boolean;
@@ -665,6 +666,8 @@ export async function recordConversationSafetyOutcome(input: {
   const safetyState: Record<string, unknown> = {
     ...previousState,
     acknowledgedIntents,
+    ...(acknowledgementSent && input.acknowledgementIntent==="recruitment_job_enquiry" && input.applicantAcknowledgement ?
+       {applicantAcknowledgement: previousState.applicantAcknowledgement==="submission" ? "submission" : input.applicantAcknowledgement} : {}),
     duplicateRepliesBlocked: count("duplicateRepliesBlocked", input.semanticDuplicateBlocked),
     unrelatedRepliesBlocked: count("unrelatedRepliesBlocked", input.unrelatedReplyBlocked),
     noReplySafetySuppressions: count("noReplySafetySuppressions", input.noReplySafetySuppression),

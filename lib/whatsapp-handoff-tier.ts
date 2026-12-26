@@ -134,6 +134,9 @@ export function classifyWhatsAppHandoffTier(input: {
   recentMessages: LeadMessage[];
   decision: WhatsAppReplyDecision;
 }): WhatsAppHandoffTierDecision {
+  if(input.decision.blackBoxTrace.awaitingDocumentContext===true && !input.decision.shouldReply && !input.decision.leadEligible){
+    return {tier:"notify_marcus_continue_bot",notifyMarcus:true,pauseRequired:false,botContinues:true,reasons:["Document received without context"],version:WHATSAPP_HANDOFF_TIER_VERSION};
+  }
   if (input.decision.blackBoxTrace.urgentTransfer===true) {
     const reason=input.decision.blackBoxTrace.progressRequest===true?"Progress update requested":input.decision.blackBoxTrace.contactChannelCheck===true?"Confirm contact channel":input.decision.intent==="quotation_request"?"Quotation request":
       input.decision.intent==="appointment_request"?"Appointment request":

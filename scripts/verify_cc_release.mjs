@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { APPLICANT_POLICY, hiringProbes } from "./cc_recruitment_cases.mjs";
 import { CC_AI_VERSION } from "./cc_replay_runtime.mjs";
 
 // Browser health advertises aggregate checks only. No private messages in the proof.
 const files = [
+  "lib/whatsapp-applicant.ts",
+  "lib/data/lead-files-repository.ts",
+  "scripts/cc_recruitment_cases.mjs",
+  "scripts/test_cc_recruitment.mjs",
   "lib/cc-sales.ts",
   "lib/whatsapp-referral-context.ts",
   "scripts/test_sales20.mjs",
@@ -64,6 +69,19 @@ if (process.argv.includes("--fingerprint")) {
 const e = JSON.parse(readFileSync("lib/cc-ai-evidence.json", "utf8"));
 assert.equal(e.version, CC_AI_VERSION);
 assert.equal(e.approved, true);
+assert.equal(e.applicantPolicy, APPLICANT_POLICY);
+assert(
+  e.sequence?.threads >= 1 &&
+    e.sequence.turns >= 3 &&
+    e.sequence.acknowledged === e.sequence.threads &&
+    e.sequence.repeated === 0 &&
+    e.sequence.verified >= 1,
+);
+assert(
+  e.scores.applicants.turns === hiringProbes.length &&
+    e.scores.applicants.low === 0 &&
+    e.scores.recruitmentHistory.turns >= 3,
+);
 assert.equal(
   e.source,
   source,
@@ -102,6 +120,8 @@ assert(
 const checks = [];
 for (const k of [
   "all",
+  "applicants",
+  "recruitmentHistory",
   "buyers",
   "preStaffBuyers",
   "clientDesk",

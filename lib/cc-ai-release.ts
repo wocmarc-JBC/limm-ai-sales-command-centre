@@ -1,4 +1,5 @@
 import "server-only";
+import { APPLICANT_POLICY } from "./whatsapp-applicant";
 import { getDataMode } from "./data/data-source";
 import proof from "./cc-ai-evidence.json";
 import { CC_AI_VERSION } from "./cc-ai-contract";
@@ -27,6 +28,7 @@ export function enquiryRelease() {
     approved,
     ready,
     version: CC_AI_VERSION,
+    applicantPolicy: APPLICANT_POLICY,
     author: AUTHOR,
     reviewer: REVIEWER,
     score: proof.score,

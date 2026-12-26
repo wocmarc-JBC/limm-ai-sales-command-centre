@@ -1,7 +1,9 @@
 import "server-only";
 import { enquiryRelease } from "@/lib/cc-ai-release";
+import { isSubmission, verifiedSubmission, withSubmissionReceipt } from "./whatsapp-applicant";
 import { liveVisual } from "@/lib/cc-visual";
 import { planEnquiry, canReclassify, contextualGate, inferredBuyer } from "@/lib/cc-ai-planner";
+import { planReplyOrNoReply } from "@/lib/whatsapp-intent-gate";
 import { humanRequest } from "@/lib/cc-ai-contract";
 import { flagEnquiryForStaff } from "@/lib/data/cc-staff-review";
 import { canAskFollowup, recordPreference, reconcilePreference } from "@/lib/data/whatsapp-consent-repository";
@@ -528,9 +530,11 @@ export async function handleWhatsAppInboundMessage(
     });
   }
 
+  let storedSubmission:string|undefined;
   if (["image", "document"].includes(message.type.toLowerCase())) {
     try {
       const mediaStorage = await storeWhatsAppMediaForLead({ leadId: lead.id, message });
+      if(mediaStorage.stored && verifiedSubmission(mediaStorage.file,lead.id,providerMessageId)) storedSubmission=providerMessageId;
       logWhatsApp(mediaStorage.stored ? "whatsapp_media_stored" : "whatsapp_media_received_but_not_stored", {
         providerMessageId,
         leadId: lead.id,
@@ -659,11 +663,24 @@ export async function handleWhatsAppInboundMessage(
   let replyTriggerProviderMessageId = providerMessageId;
   let replyLease;
   try {
-    replyLease = await acquireWhatsAppConversationReplyLease({
+    // The application may arrive during the cooldown of a silent attachment.
+    // Only a pending initial acknowledgement can qualify. Never steal an active lease.
+    const firstApplication = isSubmission(intentGate) &&
+      planReplyOrNoReply({intentGate,lead,recentMessages,autoReplyEnabled:true}).shouldReply;
+    const acquire=()=>acquireWhatsAppConversationReplyLease({
       leadId: lead.id,
       ownerToken: replyLeaseOwnerToken,
-      directQuestion: isDirectClientQuestion(inboundBody) || (ai.selected && humanRequest(inboundBody))
+      directQuestion: isDirectClientQuestion(inboundBody) || (ai.selected && humanRequest(inboundBody)) || firstApplication
     });
+    replyLease=await acquire();
+    if(firstApplication && replyLease.reason==="active_processing"){
+      // An earlier lease owner may stand down when it sees this newer message.
+      for(const delay of [600,1200,2000]){
+        await new Promise(resolve=>setTimeout(resolve,delay));
+        replyLease=await acquire();
+        if(replyLease.reason!=="active_processing")break;
+      }
+    }
   } catch (error) {
     logWhatsAppError("conversation_reply_lease_acquire", {
       providerMessageId,
@@ -795,6 +812,7 @@ export async function handleWhatsAppInboundMessage(
     }
     if (!latestPlanningInbound || !routingMatches(lead,intentGate))
       return stopForRole("sender_route_changed_before_planning",intentGate.classificationFailed);
+    intentGate=withSubmissionReceipt(intentGate,storedSubmission,replyTriggerProviderMessageId);
     const replyPlanningMessages = [...recentMessages];
     // A second job may have saved new input but ceded its reply lease. Do not
     // lose it if it arrived after this lease owner finished gathering context.
@@ -876,6 +894,9 @@ export async function handleWhatsAppInboundMessage(
       const updated=await updateConversationRouting(lead,planned.gate,latestUnansweredQuestion,{providerMessageId:replyTriggerProviderMessageId,reviewedCustomerRequest:true});
       if(!updated||!routingMatches(updated,planned.gate))return stopForRole("role_promotion_unverified",true);
       lead=updated;intentGate=planned.gate;
+    }
+    if(decision.blackBoxTrace.awaitingDocumentContext===true){
+      await flagEnquiryForStaff(lead,"Identify unsolicited document",latestPlanningInbound.createdAt,false);
     }
     if(decision.blackBoxTrace.urgentTransfer===true){
       await flagEnquiryForStaff(lead,decision.blackBoxTrace.progressRequest===true?"Respond to progress request":decision.blackBoxTrace.contactChannelCheck===true?"Confirm requested email address":decision.blackBoxTrace.aiHoldReason==="open_request_before_reaction"?"Check the request before the reaction":decision.intent==="appointment_request"?"Check requested visit":decision.intent==="quotation_request"?"Review quotation request":"Human reply required",latestPlanningInbound.createdAt,!decision.shouldReply);
@@ -1538,6 +1559,7 @@ export async function handleWhatsAppInboundMessage(
       const liveLead = applyLeadControlState(lead, control);
       let verified = classifyConversationIntent({currentMessageText:latest.body,currentMessageType:replyInboundMessageType,
         recentMessages:messages,lead:liveLead,botPaused:liveLead.botPaused});
+      verified=withSubmissionReceipt(verified,storedSubmission,replyTriggerProviderMessageId);
       if(ai.selected && canReclassify(verified) && liveLead.intentReasonCodes?.includes(inferredBuyer) &&
           intentGate.reasonCodes.includes(inferredBuyer) && !liveLead.deskSectionManualOverride && !liveLead.intentManualOverride)
         verified=contextualGate(verified);
@@ -1548,6 +1570,9 @@ export async function handleWhatsAppInboundMessage(
         verified.autoReplyPolicy === decision.autoReplyPolicy && verified.leadEligible === decision.leadEligible &&
         (verified.leadEligible || safeNeutral || (decision.replySource === "intent_gate_policy" && verified.suggestedReply===reply)) &&
         !applySemanticDuplicateGuard(reply,messages).blocked;
+      if(authorized && verified.conversationIntent==="recruitment_job_enquiry"){
+        authorized=planReplyOrNoReply({intentGate:verified,lead:liveLead,recentMessages:messages,autoReplyEnabled:true}).shouldReply;
+      }
       if (authorized && decision.blackBoxTrace.followupConsentPrompt) {
         authorized = await canAskFollowup(liveLead,messages);
       }
@@ -1649,6 +1674,7 @@ export async function handleWhatsAppInboundMessage(
       providerMessageId,
       conversationIntent: decision.conversationIntent,
       acknowledgementIntent: decision.acknowledgementIntent,
+      applicantAcknowledgement: isSubmission(intentGate)?"submission":"vacancy",
       replySent: true,
       replySignature: decision.replySignature || String(decision.blackBoxTrace.finalReplyHash ?? "")
     });
@@ -1722,6 +1748,7 @@ export async function handleWhatsAppInboundMessage(
         providerMessageId,
         conversationIntent: decision.conversationIntent,
         acknowledgementIntent: decision.acknowledgementIntent,
+        applicantAcknowledgement: isSubmission(intentGate)?"submission":"vacancy",
         replySent: true,
         replySignature: decision.replySignature || String(decision.blackBoxTrace.finalReplyHash ?? "")
       });
@@ -1899,4 +1926,3 @@ export async function handleWhatsAppInboundMessage(
     }
   }
 }
-

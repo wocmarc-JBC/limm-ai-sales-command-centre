@@ -356,6 +356,122 @@ proposal = {
 const promoted = await run(upgrade, 1);
 assert.equal(promoted.lead.deskSection, "client");
 assert(promoted.lead.leadEligible);
+// Reproduce the document-first regression through the entire inbound handler.
+{
+  const files = require("@/lib/whatsapp-media-storage"),
+    original = files.storeWhatsAppMediaForLead;
+  let mediaOK = true,
+    wrongOwner = false;
+  files.storeWhatsAppMediaForLead = async ({ leadId, message }) => ({
+    attempted: true,
+    stored: mediaOK,
+    reason: mediaOK ? "stored" : "missing_media_id",
+    file: mediaOK
+      ? {
+          leadId: wrongOwner ? "other" : leadId,
+          source: "whatsapp",
+          whatsappMessageId: message.providerMessageId,
+          fileStatus: "received",
+          fileSizeBytes: 145,
+          integrityStatus: "verified",
+          contentSha256: "a".repeat(64),
+        }
+      : undefined,
+  });
+  const document = (name, phone, caption = "") => ({
+    ...inbound(caption || name, phone),
+    filename: name,
+    type: "document",
+    caption,
+    mimeType: "application/pdf",
+    mediaId: "private-doc",
+  });
+  const before = drafts,
+    beforeExtraction = extracted;
+  const firstCV = document("CV_Example_Singapore_26.pdf");
+  const a = await run(firstCV, 1);
+  assert.equal(a.lead.deskSection, "job_subcon");
+  assert.equal(a.lead.conversationRoute, "recruitment_review");
+  assert(!a.lead.botPaused && !a.lead.leadEligible);
+  assert.match(a.row.body, /received your CV/i);
+  assert.match(a.row.body, /shortlist/i);
+  assert.doesNotMatch(a.row.body, /portfolio|floor plan|renovation|follow up/i);
+  assert(!a.row.metadata.followupConsentPrompt);
+  assert.equal(a.row.metadata.acknowledgementIntent, "recruitment_job_enquiry");
+  assert.equal((await run(firstCV, 0)).r.status, "ignored_duplicate");
+  const application =
+    "Hello LIMM Works team, I am an interior designer writing to apply for an Interior Designer position.";
+  await run(inbound(application, firstCV.senderPhone), 0);
+  const rest = await run(
+    document("Portfolio_Example.pdf", firstCV.senderPhone),
+    0,
+  );
+  assert.equal(rest.lead.conversationIntent, "recruitment_job_enquiry");
+  assert(!rest.lead.botPaused);
+  const text = inbound(application);
+  assert.match((await run(text, 1)).row.body, /application/i);
+  await run(document("My_Resume.pdf", text.senderPhone), 0);
+  const unclear = document("document.pdf");
+  const pending = await run(unclear, 0);
+  assert(!pending.lead.botPaused && pending.lead.needsMarcus);
+  const clarified = await run(inbound(application, unclear.senderPhone), 1);
+  assert.equal(clarified.lead.deskSection, "job_subcon");
+  assert.match(clarified.row.body, /shortlist/i);
+  const overlap = document("CV_Inbound.pdf");
+  onSettle = async () => {
+    const lead = store.leads.find((l) => l.phone === overlap.senderPhone);
+    const m = await history.saveLeadMessage({
+      leadId: lead.id,
+      direction: "inbound",
+      body: application,
+      providerMessageId: "qa-applicant-later",
+      providerTimestamp: new Date().toISOString(),
+      metadata: { messageType: "text" },
+    });
+    store.leadMessages.find((x) => x.id === m.id).createdAt = new Date(
+      Date.now() + 2,
+    ).toISOString();
+  };
+  const burst = await run(overlap, 1);
+  onSettle = null;
+  assert.match(burst.row.body, /shortlist/i);
+  assert(!burst.lead.leadEligible);
+  const opening = inbound("Are you hiring?");
+  const enquiry = await run(opening, 1);
+  assert.match(enquiry.row.body, /vacanc/);
+  assert.doesNotMatch(enquiry.row.body, /received your CV/);
+  const next = await run(document("JD_Resume.pdf", opening.senderPhone), 1);
+  assert.match(next.row.body, /received your CV/);
+  await run(document("Updated_CV.pdf", opening.senderPhone), 0);
+  const paused = document("CV_Preempt.pdf");
+  onReserve = async (id) => {
+    store.leads.find((l) => l.id === id).botPaused = true;
+  };
+  await run(paused, 0);
+  onReserve = null;
+  const late = document("CV_Yesterday.pdf");
+  late.timestamp = new Date(Date.now() - 26 * 3600000).toISOString();
+  await run(late, 0);
+  const zh = await run(document("个人简历.pdf"), 1);
+  assert.match(zh.row.body, /收到.*简历/);
+  mediaOK = false;
+  const failed = await run(document("My-CV.pdf"), 1);
+  assert.doesNotMatch(failed.row.body, /received your (?:CV|file|document)/i);
+  assert.match(failed.row.body, /confirm|verify/i);
+  mediaOK = true;
+  wrongOwner = true;
+  const unrelated = await run(document("Resume.pdf"), 1);
+  assert.doesNotMatch(
+    unrelated.row.body,
+    /received your (?:CV|file|document)/i,
+  );
+  files.storeWhatsAppMediaForLead = original;
+  assert.equal(drafts, before);
+  assert.equal(extracted, beforeExtraction);
+  output(
+    "PASS application receipt, CV-first sequence, duplicate, verification, late file, staff, multilingual, unlabeled and burst handling",
+  );
+}
 for (const [filename, expected] of [
   ["project-floor-plan.pdf", true],
   ["floor_plan.pdf", true],

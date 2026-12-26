@@ -1,4 +1,5 @@
 import { employment, senderEvidence, SENDER_ROLE_VERSION, type SenderDesk } from "@/lib/whatsapp-sender-role";
+import { applicantReply, applicantSignal, isSubmission } from "./whatsapp-applicant";
 import type { Lead, LeadMessage } from "@/lib/types";
 
 export const WHATSAPP_INTENT_GATE_VERSION = "v10.3.0-sender-role";
@@ -378,11 +379,18 @@ function classifyDeterministically(input: {
     if (lead.deskSection === "review") return { ...clarify("manual_review"),manualOverrideApplied:true };
     return { ...known(lead.deskSection),manualOverrideApplied:true };
   }
-  if ((!role.buyer && employment.test(role.current)) || hasRecruitmentSignal(text) || /\b(?:looking for work|need a job|job openings?|vacancies|any vacancy|job seeker|job wanted)\b|找工|应聘|招工/.test(text))
+  const application=applicantSignal(content,lead);
+  const protectedRole=Boolean(manual||lead?.deskSectionManualOverride||isExistingClient(lead)||hasActiveSalesConversationContext(lead));
+  if(application==="agency" && !role.buyer && !protectedRole)
+    return result("vendor_supplier_solicitation",0.99,"staffing_service","job_subcon");
+  if(!protectedRole && !role.buyer && !role.previousBuyer && !role.previousOffer && lead?.deskSection!=="supplier" &&
+      ["cv","application","context","vacancy"].includes(application))
+    return result("recruitment_job_enquiry",0.99,"applicant_"+application,"job_subcon");
+  if (application!=="exclude" && application!=="agency" && !protectedRole && ((!role.buyer && employment.test(role.current)) || hasRecruitmentSignal(text) || /\b(?:looking for work|need a job|job openings?|vacancies|any vacancy|job seeker|job wanted)\b|找工|应聘|招工/.test(text)))
     return result("recruitment_job_enquiry",0.98,"recruitment_or_job_language","job_subcon");
   if (isExistingClient(lead) && (hasExistingProjectSignal(text) || !hasExplicitNewProjectSignal(text)))
     return result("existing_client_project_message",0.98,"existing_project_record","client");
-  if (role.jobContext && !role.buyer && /\b(?:i|im|my)\b.{0,60}\b(?:work|job|experience|vacancy|employ|join|resume|application)\b/.test(role.current))
+  if (!protectedRole && application!=="exclude" && role.jobContext && !role.buyer && /\b(?:i|im|my)\b.{0,60}\b(?:work|job|experience|vacancy|employ|join|resume|application)\b/.test(role.current))
     return result("recruitment_job_enquiry",0.98,"applicant_followup","job_subcon");
   if (role.offer && role.buyer) return clarify("mixed_buyer_and_seller_signals");
   if (role.offer && role.offer === role.previousOffer) return known(role.offer);
@@ -454,11 +462,7 @@ export function classifyConversationIntent(input: {
     if (classified.intent === "unclear_intent" && chinese)
       suggestedReply = "您好，请问您是需要我们帮忙装修，还是想向我们提供材料或施工服务？";
     if (classified.intent === "recruitment_job_enquiry")
-      suggestedReply = /applying|application|申请|应聘/i.test(normalizedContent.currentText)
-        ? (/\bportfolio\b/i.test(normalizedContent.currentText) && !chinese ? "Thank you for your interest in joining LIMM Works and for sharing your background. Our team can review your portfolio for suitable openings." : chinese ? "感谢您应聘 LIMM Works。我们已收到您的求职信息。如需进一步沟通，团队会在这里联系您。" :
-           "Thank you for your interest in joining LIMM Works. We’ve received your application message. Our team can follow up here if there’s a suitable opening.")
-        : chinese ? "谢谢您联系 LIMM Works。求职信息已收到，目前还不能确认是否有合适的空缺。" :
-        "Thanks for your interest in working with LIMM Works. We’ve received your enquiry, but we can’t confirm any vacancies here.";
+      suggestedReply=applicantReply(normalizedContent,classified.reasonCodes[0]||"");
     if (classified.intent === "vendor_supplier_solicitation") {
       if (classified.deskSection === "job_subcon")
         suggestedReply = chinese ? "谢谢您介绍施工服务，我们会保留您的联系方式，有合适的工程再联系您。" :
@@ -521,7 +525,7 @@ function acknowledgementAlreadySent(
   if (business.includes(intent) && acknowledged.some(previous => business.includes(previous))) return true;
   const expected = normalize(expectedReply);
   return messages.some((message) => {
-    if (message.direction !== "outbound" || !message.body.trim()) return false;
+    if (message.direction !== "outbound" || !message.body.trim() || (lead?.id && message.leadId && message.leadId !==lead.id)) return false;
     const metadataIntent = String(message.metadata?.conversationIntent ?? message.metadata?.intentGateIntent ?? "");
     const policy = String(message.metadata?.autoReplyPolicy ?? "");
     return (business.includes(intent) && business.includes(metadataIntent)) || metadataIntent === intent || policy === policyForIntent(intent) || (expected && normalize(message.body) === expected);
@@ -557,7 +561,14 @@ export function planReplyOrNoReply(input: {
     };
   }
 
-  const alreadySent = acknowledgementAlreadySent(
+  // An invitation to submit a CV is not a receipt for that CV. Only a known
+  // vacancy-only acknowledgement can advance once to a first submission.
+  const prior=input.lead?.conversationSafetyState;
+  const relevant=(input.recentMessages||[]).filter(m=>m.direction==="outbound" && m.channel==="whatsapp" &&
+    (!input.lead?.id||m.leadId===input.lead.id) && m.metadata?.conversationIntent==="recruitment_job_enquiry");
+  const receiptDue=isSubmission(gate) && prior?.applicantAcknowledgement==="vacancy" &&
+    !relevant.some(m=>m.metadata?.applicantAcknowledgement!=="vacancy");
+  const alreadySent = !receiptDue && acknowledgementAlreadySent(
     gate.primaryIntent,
     gate.suggestedReply,
     input.lead,

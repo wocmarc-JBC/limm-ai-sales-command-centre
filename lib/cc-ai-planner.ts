@@ -453,6 +453,40 @@ export async function planEnquiry(
     /whatsapp unsupported received/i.test(c.latest);
   if (unreadable && !g.leadEligible) return hold("unreadable_review");
   if (i.rateLimitExceeded || !i.openAiEnabled) return hold("staff_review");
+  // An unlabelled first document could be a CV, a quotation or a portfolio.
+  // Keep it with staff, without preemptively disabling the next clarifying turn.
+  if (
+    i.inboundMessageType === "document" &&
+    !g.leadEligible &&
+    g.deskSection === "review" &&
+    g.conversationIntent === "unclear_intent" &&
+    g.reasonCodes.includes("insufficient_intent_evidence") &&
+    !g.manualOverrideApplied &&
+    !i.lead.needsMarcus &&
+    !c.facts.property &&
+    !c.facts.addressOnFile &&
+    !c.facts.attachments &&
+    !c.history.length &&
+    !c.facts.budgetOnFile &&
+    !c.facts.timeOnFile &&
+    (/^\[WhatsApp document received\]$/i.test(i.inboundMessageText.trim()) ||
+      /^[^/\n?]{1,130}\.(?:pdf|docx?|rtf|odt)$/i.test(
+        i.inboundMessageText.trim(),
+      )) &&
+    !/floor.?plan|quote|quotation|drawing|layout|invoice|contract|scope|payment|variation|dispute|permit|legal|工程|平面图|报价/i.test(
+      i.inboundMessageText,
+    )
+  ) {
+    const review = decision(
+      i,
+      { role: "uncertain", move: "quiet", text: "", permission: false },
+      null,
+      0,
+      "awaiting_document_context",
+    );
+    review.blackBoxTrace.awaitingDocumentContext = true;
+    return result(review);
+  }
   if (["image", "document"].includes(i.inboundMessageType)) {
     if (
       ["none", "unknown", "catalogue"].includes(c.facts.currentVisual || "none")

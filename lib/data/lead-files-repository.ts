@@ -141,7 +141,7 @@ async function auditFileAction(input: {
 
 async function updateReadinessFromFile(leadId: string, category: LeadFileCategory) {
   const lead = await getLeadById(leadId);
-  if (!lead) return;
+  if (!lead || lead.conversationRoute==="recruitment_review" || lead.conversationIntent==="recruitment_job_enquiry") return;
   const leadMessages = await listLeadMessages(leadId);
   const profile = {
     ...(lead.intakeProfile ?? {}),
