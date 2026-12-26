@@ -153,12 +153,14 @@ export async function completion<T>(
   timeout = 36000,
 ) {
   if (!process.env.OPENAI_API_KEY) throw Error("AI unavailable");
-  const parts: unknown[] = [{ type: "text", text: JSON.stringify(payload) }];
+  const parts: unknown[] = [];
   for (const img of images)
     parts.push(
       { type: "text", text: "Evidence " + img.key },
       { type: "image_url", image_url: { url: img.url, detail: "high" } },
     );
+  // Keep the specific evidence, outstanding promises and candidate together after long drawing sets.
+  parts.push({ type: "text", text: JSON.stringify(payload) });
   const r = await fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
     redirect: "error",
@@ -277,6 +279,11 @@ export async function review(p: Packet, attempts = 3) {
       const duty = d.commitment || d.task === "delivery_failure" ? d.staff : "";
       if (duty && validText(duty, 360, 12)) {
         x.next = duty;
+      }
+      if (duty && d.task === "check_files" && validText(duty, 255, 12)) {
+        x.next =
+          duty +
+          " Check the supplied specifications and inclusions, then verify the client received the result.";
       }
       const g = await assess(d, x, frames);
       if (!g.critical && total(g) >= 9)
