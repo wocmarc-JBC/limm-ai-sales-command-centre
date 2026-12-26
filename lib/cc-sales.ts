@@ -197,7 +197,7 @@ export function opening(c: Context) {
   )
     return "welcome";
   if (
-    /^(?:(?:hello|hi|hey) )?(?:(?:may|can|could) i (?:get|have|know) (?:more )?(?:info|information|details)(?: (?:on|about) (?:this|that|it))?|(?:i )?(?:saw|noticed) your (?:business|post|ad|advert|advertisement)(?: (?:on|in))?(?: social media)?(?: facebook| instagram| fb)?(?: what do you do)?|what do you do)$/.test(
+    /^(?:(?:hello|hi|hey) )?(?:(?:(?:may|can|could) i (?:get|have|know)|(?:i['’]?m interested )?(?:can|could) you (?:share|give me)|i(?: would like|['’]d like)) (?:more )?(?:info|information|details)(?: (?:on|about) (?:this|that|it))?|(?:more (?:information|info|details)|tell me more)(?: please)?|(?:i )?(?:saw|noticed) your (?:business|post|ad|advert|advertisement)(?: (?:on|in))?(?: social media)?(?: facebook| instagram| fb)?(?: what do you do)?|what do you do)$/.test(
       t,
     )
   )
@@ -212,7 +212,7 @@ export function salesGuidance(c: Context) {
     start === "information" &&
     /\b(?:this|that|it)\s*[!.?]*$/i.test(c.latest.trim())
   )
-    return "The word this has no matching attachment or earlier context. Welcome them and acknowledge that you need to see what they mean. Give an easy way to point to it and explain what that unlocks. For example: Hi, happy to help. We handle renovations in Singapore. Which item did you mean? A screenshot or a few words would help us explain the work involved and what affects the cost. Ask only ONE question. No assumed property, ad, specific project or claim about an unseen offer. Set role=uncertain, move=clarify and permission=false.";
+    return "Answer yes and actually give useful information before clarifying. Explain the range of LIMM renovation work, how an initial project review uses a layout to sort essentials from options, and why this helps with cost decisions. No guessing what 'this' is. Example: Hi, sure! LIMM Works handles renovations from single rooms to whole homes. In an initial project review, we check the layout and separate essential work from optional extras so you can see what affects the cost. Which part would you like more details on? A few words or a screenshot is fine. Set role=uncertain, move=clarify, permission=false. No assumed property, ad or promotion. A screenshot must stay optional.";
   if (start === "information")
     return "Answer this general information request first. Give a useful orientation before asking what they saw. Say we handle renovations in Singapore and can check plans, outline what the work involves and what affects cost. Ask ONE short question about which work or post they meant. No shopping list. Set role=uncertain and move=clarify and permission=false. No assumed customer property, vendor sorting or consent.";
   if (start === "initial")
