@@ -142,12 +142,10 @@ export function contextFor(i: Input) {
     budgetOnFile: !!i.lead.intakeProfile?.budgetExpectation,
     timeOnFile: !!i.lead.intakeProfile?.timeline,
     attachments: observed,
-    previews: considered
-      .slice(0, 3)
-      .map((f) => ({
-        type: f.kind,
-        ...(f.feature ? { visible: f.feature } : {}),
-      })),
+    previews: considered.slice(0, 3).map((f) => ({
+      type: f.kind,
+      ...(f.feature ? { visible: f.feature } : {}),
+    })),
     plan: considered.some((f) => f.kind === "floor_plan"),
     sitePhoto: considered.some((f) => f.kind === "site_photo"),
     ...(current ? { currentVisual: current.kind } : {}),
@@ -195,6 +193,12 @@ export function contextFor(i: Input) {
       .concat(latest);
     for (const msg of evidence) {
       if (/\b(?:what if|suppose|for example|instead of)\b/i.test(msg)) continue;
+      if (
+        /\b(?:applying for|job application|internship|resume attached|my (?:cv|resume)|(?:our|my) portfolio of|portfolio showcasing|seeking employment|job vacancy|suppl(?:y|ying) to contractors)\b|求职|简历|应聘/i.test(
+          msg,
+        )
+      )
+        continue;
       const location = msg.replace(
         /\b(?:hdb|condo|landed|terrace|bungalow|bto)\s+(?:union|magazine|publication|directory|newsletter|association|advert(?:isement|ising)?|outreach|media|board|agency|authority|website|programme|campaign|promotion)\b/gi,
         "",

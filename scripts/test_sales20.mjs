@@ -40,6 +40,28 @@ check(
   "supplier",
 );
 check(read(0).step === "explain", "why LIMM");
+check(
+  !view(24).facts.property,
+  "job applicant portfolio cannot define a project",
+);
+check(
+  !contextFor(
+    request([
+      synthetic(
+        "Our portfolio of condo kitchens shows the tiles we supply to contractors.",
+      ),
+    ]),
+  ).facts.property,
+  "company portfolio",
+);
+check(
+  contextFor(
+    request([
+      synthetic("I want to renovate my condo. Can I see your portfolio?"),
+    ]),
+  ).facts.property === "condo",
+  "buyer portfolio question",
+);
 check(read(6).step === "invite", "ready buyer");
 for (const k of [8, 9, 10])
   check(read(k).remote && read(k).step !== "invite", "remote");

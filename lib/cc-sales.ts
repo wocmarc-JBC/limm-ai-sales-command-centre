@@ -172,12 +172,14 @@ export function salesGuidance(c: Context) {
   const s = salesRead(c);
   if (s.step === "invite")
     return "The buyer has access and asks how to proceed. Give ONE reason for an optional site visit and ask whether it would help. Only that question. No plan, file, consent or other request.";
+  if (s.step === "preference")
+    return "First acknowledge their exact stated time as a preference, including the day. Say you will ask Marcus to check availability, with no other question if timing is known. Use meeting. Do not use the word confirmed.";
   if (s.step === "explain")
     return (
       "Answer why LIMM directly. Give ONE relevant trade example as a check we can do and its benefit for this job. Avoid generic project coordination claims. Example of a check, only if relevant and in scope: " +
       (reviewExamples[s.focus] ||
         "separate essentials and optional works so owners can choose the first phase") +
-      ". Avoid lists or slogans. Do not assert findings or assume a scope."
+      ". Follow it with one simple and specific way to get that check started, such as asking for a missing layout. Avoid lists or slogans. Do not assert findings or assume a scope."
     );
   if (s.compare || s.specialist)
     return "Where an outside offer is involved, say what would have to match for a fair comparison. Defer the comparison to an estimator, never imply you can judge that offer from this chat.";
