@@ -1,8 +1,11 @@
+import { SalesOutcomes } from "@/components/SalesOutcomes";
+import { nextReview, closeReview } from "@/lib/cc-sales-evidence";
 import { PageHeader } from "@/components/PageHeader";
 import { can } from "@/lib/auth/roles";
 import { getCurrentProfile } from "@/lib/auth/session";
 import {
   getSalesDesk,
+  getReplyOutcomes,
   reasons,
   type Task,
 } from "@/lib/data/sales-desk-repository";
@@ -247,6 +250,12 @@ function Card({
           </p>
         </div>
       </div>
+      {nextReview(t) && (
+        <p className="mt-3 text-sm leading-relaxed text-command-text">
+          <strong className="text-command-gold">Staff check</strong>{" "}
+          {nextReview(t)}
+        </p>
+      )}
       {t.detail && (
         <div className="mt-3 rounded-xl bg-black/20 p-3">
           <p className="text-[10px] font-semibold uppercase tracking-widest text-command-muted">
@@ -320,7 +329,11 @@ export default async function SalesDesk({
         Sign in to access the sales desk.
       </p>
     );
-  const [sp, data] = await Promise.all([searchParams, getSalesDesk()]);
+  const [sp, data, outcomes] = await Promise.all([
+    searchParams,
+    getSalesDesk(),
+    getReplyOutcomes(),
+  ]);
   if (!data)
     return (
       <section>
@@ -342,6 +355,7 @@ export default async function SalesDesk({
       "Priority",
       open.filter((t) => ["overdue", "soon"].includes(t.tier)),
     ],
+    ["next", "Sales steps", open.filter(closeReview)],
     ["planned", "Planned", open.filter((t) => t.tier === "planned")],
     [
       "commitments",
@@ -477,6 +491,7 @@ export default async function SalesDesk({
         </summary>
         {evidence}
       </details>
+      <SalesOutcomes rows={outcomes} />
       <nav
         aria-label="Sales tasks"
         className="my-4 flex overflow-x-auto gap-2 pb-2 [&>*]:shrink-0 md:flex-wrap"

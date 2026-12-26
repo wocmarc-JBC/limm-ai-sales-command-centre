@@ -1,4 +1,31 @@
 import "server-only";
+import { cohorts, type Cohort } from "../cc-sales-evidence";
+export async function getReplyOutcomes(): Promise<Cohort[] | null> {
+  if (getDataMode() === "Mock Mode")
+    return cohorts([
+      {
+        engine: "enquiry-v20.0",
+        buyers: 4,
+        replied: 3,
+        bookings: 2,
+        visits: 1,
+        quotes: 1,
+        wins: 0,
+        mature: 0,
+        mature_wins: 0,
+      },
+    ]);
+  try {
+    const client = await getSupabaseServerClient();
+    if (!client) return null;
+    const { data, error } = await client
+      .rpc("cc20_sales_outcomes")
+      .abortSignal(AbortSignal.timeout(4000));
+    return error ? null : cohorts(data);
+  } catch {
+    return null;
+  }
+}
 import { getDataMode } from "./data-source";
 import { getSupabaseServerClient } from "./supabase-server";
 import { createAuditLog } from "./audit-repository";

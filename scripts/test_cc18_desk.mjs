@@ -111,6 +111,11 @@ try {
   await role("boss");
   await go("?view=all");
   await open("quote_promise");
+  const details = p.locator("[data-outcomes]");
+  await details.locator("summary").click();
+  assert.match(await details.textContent(), /Awaiting 30 days/);
+  assert.match(await details.textContent(), /No qualifying buyer deliveries/);
+  assert.match(await task("quote_promise").textContent(), /estimator/);
   for (let width of [1440, 820, 390, 320]) {
     await p.setViewportSize({ width, height: 930 });
     const overflow = await p.evaluate(
@@ -120,6 +125,10 @@ try {
     if (process.env.CC18_SCREEN)
       await p.screenshot({ path: process.env.CC18_SCREEN + width + ".png" });
   }
+  await details.getByRole("link").click();
+  await p.waitForURL(/view=next/);
+  assert(await task("quote_promise").count());
+  assert.equal(await task("verify_route").count(), 0);
   assert.deepEqual(errors, []);
   console.log(
     "PASS filters, search, status, owner, stale edit, deadline, close/reopen, role controls and four screen sizes",
