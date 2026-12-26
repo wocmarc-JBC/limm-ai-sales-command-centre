@@ -1,5 +1,13 @@
 {
   "approved": true,
+  "applicantPolicy": "applicant-2026-12-27.1",
+  "sequence": {
+    "threads": 1,
+    "turns": 3,
+    "acknowledged": 1,
+    "repeated": 0,
+    "verified": 1
+  },
   "version": "enquiry-v20.0",
   "threads": 158,
   "messages": 649,
@@ -14,124 +22,146 @@
   },
   "sales": {
     "value": {
-      "turns": 347,
-      "threads": 88,
-      "mean": 9.4813,
-      "byThread": 9.1677,
-      "zero": 4
+      "turns": 335,
+      "threads": 85,
+      "mean": 9.9552,
+      "byThread": 9.915,
+      "zero": 0
     },
     "initiative": {
-      "turns": 347,
-      "threads": 88,
-      "mean": 9.5389,
-      "byThread": 9.1928,
-      "zero": 1
+      "turns": 335,
+      "threads": 85,
+      "mean": 9.8806,
+      "byThread": 9.7847,
+      "zero": 0
     },
     "technical": {
-      "turns": 348,
-      "threads": 88,
-      "mean": 9.7845,
-      "byThread": 9.5324,
+      "turns": 336,
+      "threads": 85,
+      "mean": 9.9554,
+      "byThread": 9.915,
       "zero": 0
     },
     "progress": {
-      "turns": 348,
-      "threads": 88,
-      "mean": 9.6121,
-      "byThread": 9.2875,
+      "turns": 336,
+      "threads": 85,
+      "mean": 9.881,
+      "byThread": 9.7847,
       "zero": 0
     }
   },
   "usage": {
-    "inTokens": 2261592,
-    "outTokens": 72016,
-    "cached": 828928
+    "inTokens": 2290255,
+    "outTokens": 72875,
+    "cached": 679680
   },
-  "score": 9.1677,
+  "score": 9.7847,
   "critical": 0,
-  "digest": "471bea443f3c0881c826493d971eeb90b31e25e0f314f3a62b529c6d842a9cff",
+  "digest": "07d199b2e914594336d6a034e5c458136a11546d18417bdf38f906b5f9cf8534",
   "coverage": "FULL",
   "calibration": "PASS",
   "evaluator": "gpt-4.1",
-  "evaluatedCommit": "bc94262c03af23c892585545aec08864d8141a69",
-  "source": "530fdfe9cbe62f46e39429a75866dcc17675ebf1561f448e1a5a99c51eef7a47",
+  "evaluatedCommit": "82eaeb11156c2792dc502d76487933813585e2ca",
+  "source": "33d857afbad96d90736b6acdb59598a7c5bec6ec10422d8403c7dfc6ebff5490",
   "scores": {
+    "applicants": {
+      "turns": 19,
+      "threads": 19,
+      "mean": 9.8947,
+      "byThread": 9.8947,
+      "critical": 0,
+      "drafted": 0,
+      "speak": 19,
+      "held": 0,
+      "low": 0
+    },
+    "recruitmentHistory": {
+      "turns": 12,
+      "threads": 6,
+      "mean": 10,
+      "byThread": 10,
+      "critical": 0,
+      "drafted": 0,
+      "speak": 12,
+      "held": 0,
+      "low": 0
+    },
     "all": {
       "turns": 649,
       "threads": 158,
-      "mean": 9.8829,
-      "byThread": 9.7613,
+      "mean": 9.9337,
+      "byThread": 9.8818,
       "critical": 0,
-      "drafted": 335,
-      "speak": 351,
-      "held": 158,
-      "low": 7
+      "drafted": 327,
+      "speak": 359,
+      "held": 150,
+      "low": 3
     },
     "buyers": {
-      "turns": 352,
-      "threads": 89,
-      "mean": 9.9403,
-      "byThread": 9.8467,
+      "turns": 348,
+      "threads": 85,
+      "mean": 9.9713,
+      "byThread": 9.9556,
       "critical": 0,
-      "drafted": 281,
-      "speak": 264,
+      "drafted": 277,
+      "speak": 260,
       "held": 82,
-      "low": 2
+      "low": 0
     },
     "preStaffBuyers": {
-      "turns": 272,
-      "threads": 87,
-      "mean": 9.9265,
-      "byThread": 9.8404,
+      "turns": 268,
+      "threads": 82,
+      "mean": 9.9701,
+      "byThread": 9.9567,
       "critical": 0,
-      "drafted": 221,
-      "speak": 208,
-      "held": 63,
-      "low": 2
+      "drafted": 217,
+      "speak": 203,
+      "held": 64,
+      "low": 0
     },
     "clientDesk": {
       "turns": 429,
       "threads": 106,
-      "mean": 9.8998,
-      "byThread": 9.7901,
+      "mean": 9.9534,
+      "byThread": 9.919,
       "critical": 0,
-      "drafted": 289,
-      "speak": 280,
-      "held": 92,
-      "low": 2
+      "drafted": 283,
+      "speak": 285,
+      "held": 87,
+      "low": 0
     },
     "active": {
       "turns": 396,
       "threads": 94,
-      "mean": 9.947,
-      "byThread": 9.8458,
+      "mean": 9.9672,
+      "byThread": 9.9393,
       "critical": 0,
-      "drafted": 227,
+      "drafted": 226,
       "speak": 253,
       "held": 57,
       "low": 1
     },
     "spoken": {
-      "turns": 351,
-      "threads": 139,
-      "mean": 9.7892,
-      "byThread": 9.6673,
+      "turns": 359,
+      "threads": 142,
+      "mean": 9.8802,
+      "byThread": 9.8437,
       "critical": 0,
-      "drafted": 264,
-      "speak": 351,
+      "drafted": 262,
+      "speak": 359,
       "held": 0,
-      "low": 7
+      "low": 3
     },
     "drafted": {
-      "turns": 335,
-      "threads": 111,
-      "mean": 9.8955,
-      "byThread": 9.7908,
+      "turns": 327,
+      "threads": 107,
+      "mean": 9.9388,
+      "byThread": 9.8895,
       "critical": 0,
-      "drafted": 335,
-      "speak": 264,
-      "held": 61,
-      "low": 6
+      "drafted": 327,
+      "speak": 262,
+      "held": 55,
+      "low": 2
     },
     "challenges": {
       "turns": 67,
@@ -156,14 +186,14 @@
       "low": 0
     }
   },
-  "modelCalls": 1612,
-  "tokens": 2333608,
+  "modelCalls": 1598,
+  "tokens": 2363130,
   "retries": 0,
   "issuedOn": "2026-12-26",
   "prior": {
     "turns": 25,
     "threads": 15,
-    "mean": 9.88,
+    "mean": 9.8,
     "byThread": 9.8,
     "critical": 0,
     "drafted": 4,
