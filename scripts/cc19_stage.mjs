@@ -11,6 +11,7 @@ assert.equal(
   "https://rsdzfzkgkvzfuuyaoymp.supabase.co",
 );
 const native = globalThis.fetch;
+let claimed = false;
 let calls = 0,
   tokens = 0;
 globalThis.fetch = async (url, o = {}) => {
@@ -20,7 +21,8 @@ globalThis.fetch = async (url, o = {}) => {
     x.pathname === "/v1/chat/completions" &&
     o.method === "POST"
   ) {
-    if (++calls > 350 || tokens > 550000) throw Error("review budget");
+    if (!claimed || calls >= 6 || tokens >= 60000) throw Error("review budget");
+    calls++;
     const r = await native(url, o);
     if (r.ok) tokens += (await r.clone().json()).usage?.total_tokens || 0;
     if (r.status === 429) {
@@ -48,7 +50,9 @@ globalThis.fetch = async (url, o = {}) => {
   }
   assert.equal(x.origin, "https://rsdzfzkgkvzfuuyaoymp.supabase.co");
   if (
-    !/^\/rest\/v1\/rpc\/cc19_(health|store|input)$/.test(x.pathname) &&
+    !/^\/rest\/v1\/rpc\/cc19_(health|store|input|claim_trial|pause_ai)$/.test(
+      x.pathname,
+    ) &&
     !(
       /^\/storage\/v1\/object\/(?:authenticated\/)?client-files\/leads\//.test(
         x.pathname,
@@ -67,6 +71,19 @@ async function rpc(fn, args = {}) {
 }
 const ready = await rpc("health");
 assert(ready?.enabled === false && ready.desk);
+const batch = await rpc("input", { target: null });
+assert(batch.length >= 56 && batch.length < 101);
+const pending = batch.filter((row) => !row.saved);
+assert(
+  pending.length <= 1,
+  "Stage one changed record at a time. No live AI bulk replay.",
+);
+assert(
+  batch.every((x) => !x.saved || [9, 10].includes(x.saved.grade)),
+  "Invalid prior review",
+);
+claimed = (await rpc("claim_trial")) === true;
+assert(claimed, "No one-use review allowance");
 const item = {
   lane: "visit",
   paused: true,
@@ -120,8 +137,6 @@ const checks = [
 ];
 console.log("CC19_CONTROLS", JSON.stringify(checks));
 assert(checks.every(Boolean));
-const batch = await rpc("input", { target: null });
-assert(batch.length >= 56 && batch.length < 101);
 const results = [],
   fail = [],
   staged = [];
@@ -133,7 +148,7 @@ async function worker() {
     if (j >= batch.length) return;
     const x = batch[j];
     try {
-      const a = x.saved ?? (await review(x, 4));
+      const a = x.saved ?? (await review(x, 1));
       assert(a.grade >= 9);
       if (!x.saved) staged.push({ id: x.id, version: x.version, material: a });
       results.push({
@@ -144,6 +159,10 @@ async function worker() {
       });
     } catch (e) {
       const code = String(e?.message || "");
+      if (code === "quota_unavailable") {
+        await rpc("pause_ai");
+        throw Error("quota_unavailable");
+      }
       fail.push([
         j,
         /^(?:item_|model_|advice_|judge_)[a-z_0-9]+$|^(?:transport|incomplete|suppressed|review)$/.test(
@@ -157,7 +176,7 @@ async function worker() {
       console.log("CC19_PROGRESS", done, fail.length, tokens);
   }
 }
-await Promise.all(Array.from({ length: 5 }, () => worker()));
+await worker();
 if (staged.length)
   assert.equal(await rpc("store", { batch: staged }), staged.length);
 const persisted = await rpc("input", { target: null });
@@ -170,7 +189,7 @@ const stats = {
   action: report(results.filter((x) => x.task)),
   wait: report(results.filter((x) => !x.task)),
   files: report(results.filter((x) => x.files)),
-  critical: 0,
+  unresolved: fail.length,
   failed: fail,
   retries: results.filter((x) => x.a.tries > 1).length,
   checks: checks.length,
@@ -185,10 +204,18 @@ console.log("CC19_EVALUATION", JSON.stringify(stats));
 assert(
   !fail.length &&
     persisted.length === batch.length &&
-    persisted.every((x) => x.saved?.grade >= 9) &&
+    persisted.every(
+      (x) =>
+        [9, 10].includes(x.saved?.grade) &&
+        batch.some((b) => b.id === x.id && b.version === x.version),
+    ) &&
     stats.pdfs > 0 &&
     stats.inspected > 0 &&
     stats.lines > 0,
 );
 for (const k of ["all", "action", "wait", "files"]) assert(stats[k].mean >= 9);
+assert(
+  calls >= 3 && calls <= 6 && tokens > 0 && tokens <= 90000,
+  "Invalid metering",
+);
 console.log("CC19_EVALUATION_OK");

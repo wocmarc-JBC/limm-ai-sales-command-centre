@@ -1,3 +1,4 @@
+import "./cc_replay_runtime.mjs"; // Resolve the production TypeScript aliases in the legacy replay.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";

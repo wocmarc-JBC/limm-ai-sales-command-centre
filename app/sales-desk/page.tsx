@@ -285,6 +285,7 @@ function Card({
             Open conversation
           </a>
         )}
+        <a className={button} href={"/conversion?lead=" + t.id}>Review opportunity</a>
         <a className={button} href={"/leads/" + t.id}>
           Lead record
         </a>
@@ -453,6 +454,7 @@ export default async function SalesDesk({
         <a href="/sales-desk" className={button}>
           Refresh
         </a>
+        <a href="/conversion" className={highlight}>Conversion desk</a>
         <a href="/inbox" className={highlight}>
           Inbox
         </a>

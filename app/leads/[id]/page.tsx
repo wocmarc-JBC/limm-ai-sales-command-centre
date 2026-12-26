@@ -1,3 +1,4 @@
+import { getConversions } from "@/lib/data/conversion-repository";
 import { ActionButton } from "@/components/ActionButton";
 import { PageHeader } from "@/components/PageHeader";
 import { safeSingaporeDateTimeLabel } from "@/lib/date-safety";
@@ -139,6 +140,7 @@ export default async function LeadDetailPage({
     metaMessageId?: string;
     deleteStatus?: DeleteStatus;
     quotationStatus?: QuotationStatus;
+    conversion?: string;
     message?: string;
     created?: string;
   }>;
@@ -151,6 +153,10 @@ export default async function LeadDetailPage({
   const lead = (await getLeadById(params.id)) ?? (await getLeadById("lead-001"));
   if (!lead) return null;
   const role = auth.profile.role;
+  const loadScope = !!searchParams?.conversion && auth.authenticated && can(role, "manage_followups") && params.id === lead.id;
+  const recovery = loadScope ? (await getConversions())?.items.find((c) => c.id === lead.id && c.version === searchParams?.conversion && !c.stopped && !c.restricted && !c.finished && c.lane !== "closed") : null;
+  const scope = recovery?.plan?.lines.filter((l) => l.basis === "request").map((l) => l.item).join("\n");
+
   const canSoftDelete = can(role, "soft_delete_leads");
   const canRestore = can(role, "restore_leads");
   const canHardDelete = can(role, "hard_delete_leads");
@@ -436,6 +442,11 @@ export default async function LeadDetailPage({
           </div>
         ) : null}
 
+        {loadScope && <div className="mt-5 rounded-xl border border-command-line p-4 text-sm" role="status">
+          <p className="font-semibold text-command-yellow">{scope ? "Preliminary scope loaded for review" : "No verified text scope loaded. Check the source."}</p>
+          <p className="my-2">The editable field below includes direct requests only when a matching review is available. Verify every item and enter your own prices before saving.</p>
+          {recovery?.plan?.lines.map((l,i)=><p className="mb-2" key={i}>{l.source} · {l.item} · {l.check}</p>)}
+        </div>}
         <form action={createQuotationPackageAction} className="mt-5 grid gap-4 md:grid-cols-2" data-testid="create-quotation-package-form">
           <input type="hidden" name="lead_id" value={lead.id} />
           <label className="grid gap-1 text-sm text-command-muted">
@@ -448,7 +459,7 @@ export default async function LeadDetailPage({
           </label>
           <label className="grid gap-1 text-sm text-command-muted md:col-span-2">
             <span>Scope summary</span>
-            <textarea name="scope_summary" defaultValue={lead.scopeSummary} rows={3} className={quotationInputClass} />
+            <textarea name="scope_summary" defaultValue={scope || lead.scopeSummary} rows={scope ? 6 : 3} className={quotationInputClass} />
           </label>
           <label className="grid gap-1 text-sm text-command-muted">
             <span>Prepared by</span>

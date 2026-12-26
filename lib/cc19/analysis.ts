@@ -189,21 +189,28 @@ export async function completion<T>(
         },
       }),
     });
-  let r = await execute();
-  if (r.status === 429) {
+  const r = await execute();
+  if (r.status === 429 || r.status === 402) {
     const cause = await r
       .clone()
       .json()
       .catch(() => ({}));
-    if (cause?.error?.code === "insufficient_quota")
+    // No in-process retries after financial or rate limits. Pause further
+    // internal analysis across workers and allow ordinary staff actions.
+    const codes = [cause?.error?.code, cause?.error?.type];
+    if (
+      r.status === 402 ||
+      codes.some((code) =>
+        [
+          "insufficient_quota",
+          "credit_balance_exhausted",
+          "billing_hard_limit_reached",
+          "billing_not_active",
+        ].includes(code),
+      )
+    )
       throw Error("quota_unavailable");
-    const retry = Number(r.headers.get("retry-after") || "14");
-    if (retry >= 0 && retry <= 45) {
-      await new Promise((r) =>
-        setTimeout(r, Math.ceil(Math.max(retry, 4) * 1000)),
-      );
-      r = await execute();
-    }
+    throw Error("model_429");
   }
   if (!r.ok) throw Error("model_" + r.status);
   const body = await r.json(),
@@ -412,7 +419,7 @@ export async function review(p: Packet, attempts = 3) {
   let correction = "",
     last = "review",
     low = 0;
-  for (let i = 0; i < attempts; i++) {
+  for (let i = 0; i < Math.min(attempts, frames.length > 6 ? 1 : 2); i++) {
     try {
       const raw = await completion<Advice>(
         "cc19_internal",
@@ -498,10 +505,6 @@ export async function review(p: Packet, attempts = 3) {
           tries: i + 1,
           first: low || total(g),
         };
-      if (d.commitment && frames.length > 8 && i > 0) {
-        last = "judge_" + g.issue;
-        break;
-      }
       if (!low) low = total(g);
       last = "judge_" + g.issue;
       correction =
@@ -511,7 +514,9 @@ export async function review(p: Packet, attempts = 3) {
     } catch (e) {
       if (
         e instanceof Error &&
-        (e.message === "quota_unavailable" || e.message === "model_429")
+        (e.message === "quota_unavailable" ||
+          e.message === "model_429" ||
+          e.message === "review budget")
       )
         throw e;
       last =

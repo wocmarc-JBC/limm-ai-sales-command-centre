@@ -20,6 +20,7 @@ const appNavGroups = [
       { href: "/command-core", label: "Command Core", icon: "command" },
       { href: "/inbox", label: "WhatsApp Inbox", icon: "inbox" },
       { href: "/sales-desk", label: "Sales Desk", icon: "followups" },
+      { href: "/conversion", label: "Conversion", icon: "followups" },
       { href: "/followups", label: "Follow-Ups", icon: "followups" },
       { href: "/appointments", label: "Appointments", icon: "appointments" }
     ]

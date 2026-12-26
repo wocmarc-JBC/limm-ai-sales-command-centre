@@ -16,6 +16,11 @@
     {
       "path": "/api/operations/whatsapp-template-followups",
       "schedule": "15 1 * * *"
+    },
+    {
+      "path": "/api/operations/conversion-review",
+      "schedule": "20 22 * * *"
     }
-  ]
+  ],
+  "buildCommand": "npm run build && node scripts/cc19_bundle.mjs"
 }
