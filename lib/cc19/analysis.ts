@@ -81,6 +81,7 @@ export function prepare(p: Packet) {
     content: clean(s) || "[" + media + "]",
   }));
   return {
+    asOf: new Date().toISOString(),
     blocked,
     lane: p.lane,
     property: clean(p.property),
@@ -278,11 +279,31 @@ export function comparison(d: View, x: Advice) {
     const size = comparison.content.match(/\b(\d{1,4})\s*mm\b/i)?.[1];
     if (qty && depth && size) {
       const method = /driven micro/i.test(piles.content) ? "driven " : "";
-      const promise = d.staff.match(/(?:two|[0-9]+)[- ]day/i)?.[0];
+      const stated = d.turns.find(
+        (t) =>
+          t.role === "team" &&
+          ["read", "delivered"].includes(t.receipt) &&
+          /\bin\s+\d{1,2}\s+days?\b/i.test(t.content),
+      );
+      const deadline = stated?.content.match(
+        /\bin\s+(\d{1,2})\s+days?\b/i,
+      )?.[1];
+      const when =
+        stated && deadline
+          ? " promised in " +
+            deadline +
+            " days on " +
+            new Intl.DateTimeFormat("en-SG", {
+              day: "numeric",
+              month: "short",
+              year: "numeric",
+              timeZone: "Asia/Singapore",
+            }).format(new Date(stated.time))
+          : "";
       x.next =
-        "Estimator to check the overdue " +
-        (promise ? promise + " " : "") +
-        "reply now. Verify the uploaded piling quotation, soil report and structural plans. Compare specifications and inclusions, assess whether the outside rate is fair and prepare LIMM’s alternative quotation for approval. Confirm the client gets both answers.";
+        "Verify whether staff already delivered the price check" +
+        when +
+        ". If still owed, have the estimator compare the offered rate, specifications and exclusions against the submitted files, assess fairness and advise whether LIMM can quote more competitively. Check for an offline reply first.";
       x.lines = [
         {
           item:
@@ -304,12 +325,11 @@ export function comparison(d: View, x: Advice) {
           check:
             "Check like-for-like scope, mobilisation, testing, exclusions and whether a better offer is possible.",
         },
-        ...x.lines.filter((l) => l.basis === "drawing").slice(0, 2),
       ];
       x.guide =
         "Explain whether the competing offer is fair, how inclusions differ and whether LIMM can improve it once the estimator has verified the rates.";
       x.risk =
-        "Client figures are estimates. Reconcile the final engineering design and every original attachment before pricing. Escalate missing information to the estimator.";
+        "Verify the complete quotation, soil report and structural plans against the upload list. Check all original pages and the client’s stated quantities before pricing.";
       return;
     }
   }
