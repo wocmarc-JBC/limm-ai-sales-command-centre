@@ -4,6 +4,7 @@ import { applySemanticDuplicateGuard } from "./whatsapp-conversation-safety";
 import { isWithdrawal } from "./whatsapp-followup-consent";
 
 import { salesChecks } from "./cc-sales";
+import { getWhatsAppReferralContext } from "./whatsapp-referral-context";
 export const CC_AI_VERSION = "enquiry-v20.0";
 export const moves = [
   "answer",
@@ -209,7 +210,50 @@ export function contextFor(i: Input) {
       if (types?.length === 1) facts.property = types[0];
     }
   }
-  return { facts, history, latest, kind: i.inboundMessageType };
+  // Ad context is separate from the customer's own scope. Only a classification from
+  // the current first turn may leave this process. No ad copy, source URL or click ID.
+  let reference: { topic: string; source: string } | undefined;
+  if (
+    !history.length &&
+    i.inboundMessageType === "text" &&
+    !media.length &&
+    /^(?:(?:hi|hey|hello)[,!. ]+)?(?:(?:can|may|could) i (?:get|have|know)|can you (?:send|share))(?: more)? (?:info|information|details)(?: (?:on|about) (?:this|that|it))?\s*[!.?]*$/i.test(
+      latest,
+    )
+  ) {
+    const m = incoming.find(
+      (m) =>
+        !!i.providerMessageId && m.providerMessageId === i.providerMessageId,
+    );
+    const ad = getWhatsAppReferralContext(i.lead, m ? [m] : []);
+    const lag =
+      Date.parse(m?.createdAt || "") - Date.parse(ad?.capturedAt || "");
+    if (
+      ad?.confirmed &&
+      (ad.sourceId || ad.ctwaClid) &&
+      lag >= 0 &&
+      lag <= 90000 &&
+      ad.serviceInference === "inferred_from_confirmed_ad_copy"
+    )
+      reference = {
+        topic: ad.serviceLabel,
+        source:
+          "Topic inferred from a contemporaneous ad referral. Customer scope unknown.",
+      };
+    else if (/\b(?:this|that|it)\s*[?.!]*$/i.test(latest))
+      reference = {
+        topic: "",
+        source:
+          "No referenced item, post, quoted message, link or specific service is available in the first incoming text or verified referral context.",
+      };
+  }
+  return {
+    facts,
+    history,
+    latest,
+    kind: i.inboundMessageType,
+    ...(reference ? { reference } : {}),
+  };
 }
 export type Context = ReturnType<typeof contextFor>;
 export function issuesFor(p: Plan, i: Input, c: Context) {

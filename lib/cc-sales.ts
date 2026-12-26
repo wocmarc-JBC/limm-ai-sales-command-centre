@@ -208,11 +208,13 @@ export function salesGuidance(c: Context) {
   const start = opening(c);
   if (start === "welcome")
     return "First contact, only a greeting. Welcome them to LIMM Works and ask how you can help today, in their language. No categories, project assumption, sales or vendor question. Role uncertain, move clarify, no permission.";
+  if (start === "information" && c.reference?.topic)
+    return "Use the verified referral topic as a possibility only. Give one useful detail about that renovation service and ask which part interested them. No assumptions about the customer, offers or included work. No request to send the post again. Role uncertain, move clarify, no permission.";
   if (
     start === "information" &&
     /\b(?:this|that|it)\s*[!.?]*$/i.test(c.latest.trim())
   )
-    return "They asked for information, so explain the service first. No post, offer or attachment is visible here. Use only three sentences: warm yes and service range, one benefit of the initial review, and one short question to identify the reference. Suggested style: Hi, sure! We handle renovations in Singapore from individual rooms to full homes, and our initial project review separates essential work from optional items so you can see what affects the cost. Which part would you like more information on? End after that single question. No other question or request. Role uncertain, move clarify, permission false.";
+    return "Their message refers to something unavailable. Explicitly acknowledge the missing reference without assuming what it is. Be helpful about the service and how to get a specific answer. Example: Hi, happy to help! We handle renovations in Singapore, but I can’t see which item you mean here. Could you share a screenshot or describe it in a few words so I can explain what’s included and what affects the cost? Use one question only. No assumed property, ad or offer. Set role uncertain, move clarify and permission false.";
   if (start === "information")
     return "Answer this general information request first. Give a useful orientation before asking what they saw. Say we handle renovations in Singapore and can check plans, outline what the work involves and what affects cost. Ask ONE short question about which work or post they meant. No shopping list. Set role=uncertain and move=clarify and permission=false. No assumed customer property, vendor sorting or consent.";
   if (start === "initial")
@@ -253,6 +255,7 @@ export function salesChecks(p: Plan, c: Context) {
       return ["answer_what_limm_does_then_ask_interest"];
     if (
       start === "information" &&
+      !c.reference?.topic &&
       /\b(?:this|that|it)\s*[!.?]*$/i.test(c.latest.trim()) &&
       !/screen ?shot|few words|describe|description|tell me what|tell us what|which item|which part|which detail/i.test(
         p.text,

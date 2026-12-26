@@ -21,6 +21,40 @@ const check = (x, m) => {
 const cases = asCases(synthetic);
 const view = (id) => contextFor(request(cases[id].rows));
 const read = (id) => salesRead(view(id));
+{
+  const turn = synthetic("Hi, can I get more information on this?");
+  const ref = (age, confirmed = true) =>
+    contextFor(
+      request([turn], {
+        intakeProfile: {
+          trace: {
+            whatsappReferralContext: {
+              confirmed,
+              sourceId: "sensitive-id",
+              headline: "Kitchen renovation. Private copy",
+              sourceType: "ad",
+              ctwaClid: "test-click-id",
+              capturedAt: new Date(
+                Date.parse(turn.createdAt) - age,
+              ).toISOString(),
+            },
+          },
+        },
+      }),
+    );
+  const fresh = ref(500);
+  check(fresh.reference?.topic?.includes("kitchen"), "fresh ad topic");
+  check(
+    !/sensitive-id|Private copy|test-click-id/.test(JSON.stringify(fresh)),
+    "no ad or click data",
+  );
+  for (const c of [ref(300000), ref(-1000), ref(0, false), view(30)])
+    check(
+      c.reference?.topic === "" && !c.facts.property,
+      "time-bound referral",
+    );
+  check(!view(31).reference, "unrelated question");
+}
 for (const x of cases) {
   const v = contextFor(request(x.rows));
   const s = salesRead(v);

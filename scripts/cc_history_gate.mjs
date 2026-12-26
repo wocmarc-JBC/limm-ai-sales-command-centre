@@ -138,7 +138,7 @@ async function cases() {
     "leads",
     "company_id=eq." +
       tenant.id +
-      "&is_test=is.false&select=id,source,desk_section,is_spam,deleted_at,archived_at,lead_eligible,created_at&order=id&limit=1000",
+      "&is_test=is.false&select=id,source,desk_section,is_spam,deleted_at,archived_at,lead_eligible,created_at,referral:intake_profile->trace->whatsappReferralContext&order=id&limit=1000",
   );
   assert(leads.length < 1000);
   const active = new Map(leads.map((l) => [l.id, l]));
@@ -177,6 +177,9 @@ async function cases() {
           aiGeneratedReply: m.ai === "true",
           followupConsentPrompt: m.ask,
           conversationIntent: m.role,
+          ...(rows.length === 0 && active.get(m.lead_id)?.referral
+            ? { whatsappReferral: active.get(m.lead_id).referral }
+            : {}),
         },
       });
       const l = active.get(m.lead_id);

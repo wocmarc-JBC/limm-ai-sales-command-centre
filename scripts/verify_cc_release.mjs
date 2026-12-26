@@ -6,6 +6,7 @@ import { CC_AI_VERSION } from "./cc_replay_runtime.mjs";
 // Browser health advertises aggregate checks only. No private messages in the proof.
 const files = [
   "lib/cc-sales.ts",
+  "lib/whatsapp-referral-context.ts",
   "scripts/test_sales20.mjs",
   "scripts/test_sales20_cases.mjs",
   "scripts/sales20_report.mjs",
