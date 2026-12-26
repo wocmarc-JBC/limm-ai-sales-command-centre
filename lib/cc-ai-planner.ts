@@ -459,10 +459,11 @@ export async function planEnquiry(
     )
       return hold("file_requires_review");
   }
-  // A greeting alone carries no evidence that a person is buying or selling.
-  // Keep the existing unclear-sender route and human, duplication and AI hold controls.
+  // With neither a project nor a visible referent, keep the neutral first-contact route.
+  // Do not invent ad terms, classify this sender or initiate the sales workflow.
+  const noReference = opening(c) === "information" && c.reference?.topic === "";
   if (
-    opening(c) === "welcome" &&
+    (opening(c) === "welcome" || noReference) &&
     g.conversationIntent === "unclear_intent" &&
     !g.leadEligible &&
     g.autoReplyPolicy === "one_time_neutral_clarification" &&
@@ -475,9 +476,11 @@ export async function planEnquiry(
       role: "uncertain",
       move: "clarify",
       permission: false,
-      text: /[\u4e00-\u9fff]/.test(c.latest)
-        ? "您好，欢迎联系 LIMM Works！有什么可以帮您的吗？"
-        : "Hi, you’ve reached LIMM Works. How can we help today?",
+      text: noReference
+        ? "Hi, sure! I can see your message, but I can’t tell what you’re referring to. Could you send a screenshot or describe it in a few words? If it’s about renovation work, I can explain what’s involved and what affects the cost."
+        : /[\u4e00-\u9fff]/.test(c.latest)
+          ? "您好，欢迎联系 LIMM Works！有什么可以帮您的吗？"
+          : "Hi, you’ve reached LIMM Works. How can we help today?",
     };
     if (issuesFor(hello, i, c).length) return hold("welcome_review");
     return result(decision(i, hello, null, 0, "neutral_welcome"));
