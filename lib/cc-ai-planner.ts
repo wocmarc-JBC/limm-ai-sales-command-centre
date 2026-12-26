@@ -1,6 +1,6 @@
 import { validateWhatsAppAutoReply } from "./whatsapp-safety";
 import "server-only";
-import { salesRead } from "./cc-sales";
+import { opening, salesRead } from "./cc-sales";
 import {
   CC_AI_VERSION,
   canPropose,
@@ -114,9 +114,11 @@ function decision(
     sig = shouldReply ? duplicate.candidateSignature : "";
   const why = shouldReply ? null : reason || "cc_intentional_hold";
   const source = shouldReply
-    ? plan.move === "transfer" && !grade
-      ? "handoff_holding"
-      : "openai_reviewed"
+    ? reason === "neutral_welcome"
+      ? "intent_gate_policy"
+      : plan.move === "transfer" && !grade
+        ? "handoff_holding"
+        : "openai_reviewed"
     : "intentional_no_reply";
   const quality = tries > 1 ? ("rewritten" as const) : ("pass" as const);
   return {
@@ -441,6 +443,29 @@ export async function planEnquiry(
       ["none", "unknown", "catalogue"].includes(c.facts.currentVisual || "none")
     )
       return hold("file_requires_review");
+  }
+  // A greeting alone carries no evidence that a person is buying or selling.
+  // Keep the existing unclear-sender route and human, duplication and AI hold controls.
+  if (
+    opening(c) === "welcome" &&
+    g.conversationIntent === "unclear_intent" &&
+    !g.leadEligible &&
+    g.autoReplyPolicy === "one_time_neutral_clarification" &&
+    !g.manualOverrideApplied &&
+    !i.previousMessages.some(
+      (m) => m.direction === "outbound" && m.leadId === i.lead.id,
+    )
+  ) {
+    const hello: Plan = {
+      role: "uncertain",
+      move: "clarify",
+      permission: false,
+      text: /[\u4e00-\u9fff]/.test(c.latest)
+        ? "您好，欢迎联系 LIMM Works！有什么可以帮您的吗？"
+        : "Hi, you’ve reached LIMM Works. How can we help today?",
+    };
+    if (issuesFor(hello, i, c).length) return hold("welcome_review");
+    return result(decision(i, hello, null, 0, "neutral_welcome"));
   }
   const sales = salesRead(c);
   const deadline = now + 31000;

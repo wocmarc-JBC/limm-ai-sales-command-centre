@@ -209,9 +209,9 @@ export function salesGuidance(c: Context) {
   if (start === "welcome")
     return "First contact, only a greeting. Welcome them to LIMM Works and ask how you can help today, in their language. No categories, project assumption, sales or vendor question. Role uncertain, move clarify, no permission.";
   if (start === "information")
-    return "Answer this general information request first. Briefly introduce LIMM Works as a Singapore renovation contractor, name one or two types of work and ask which service or post they would like more detail about. Role uncertain, move clarify. No assumed customer property, vendor sorting or consent.";
+    return "Answer this general information request first. Give a useful orientation before asking what they saw. Say we handle renovations in Singapore and can check plans, outline what the work involves and what affects cost. Ask ONE short question about which work or post they meant. No shopping list. Role uncertain, move clarify. No assumed customer property, vendor sorting or consent.";
   if (start === "initial")
-    return "An owner is actively requesting an initial review. Welcome them. Start with one easy request for a floor plan or a photo if available. Say specifically how the team can use it, for example to identify which changes can be checked from the layout and what would need a site check before quoting. One useful question. Skip property, budget, timeline and other intake, no permission at this point. Use the stated trade if supplied. No claims of seeing files or doing work.";
+    return "An owner is actively requesting an initial review. Welcome them. Start with one easy request for a floor plan or a photo if available. Say specifically how the team can use it, for example to identify which changes can be checked from the layout and what would need a site check before quoting. One useful question. Skip property, budget, timeline and other intake, no permission at this point. Use the stated trade if supplied. Do not add any request for areas, scope, timing or a site visit. Put the request in one short question and the benefit in one sentence. No claims of seeing files or doing work.";
   const s = salesRead(c);
   if (s.step === "invite")
     return "The buyer has access and asks how to proceed. Give ONE reason for an optional site visit and ask whether it would help. Only that question. No plan, file, consent or other request.";
@@ -266,7 +266,7 @@ export function salesChecks(p: Plan, c: Context) {
   if (
     start === "initial" &&
     (!/\b(?:layout|plan|photos?|sketch|drawing)\b|照片|平面图/i.test(text) ||
-      /(?:property type|timeline|budget|type of property|what kind of property)/i.test(
+      /(?:property type|timeline|budget|type of property|what kind of property|(?:what|which|what kind of) (?:main |specific )?(?:changes|areas|rooms|work|scope))/i.test(
         text,
       ) ||
       !/check|assess|identify|spot|understand|see|work out|help us|advise|suggest|guide|了解|确认|评估|看/i.test(

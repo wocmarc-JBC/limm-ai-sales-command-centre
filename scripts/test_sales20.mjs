@@ -206,4 +206,29 @@ check(
   ),
   "test gate detects pushy visit",
 );
+for (const g of ["Hi", "Good morning", "你好", "Hello there!"]) {
+  const i = request([synthetic(g)]);
+  const d = (
+    await planEnquiry(i, {
+      draft: async () => {
+        throw Error("No sales call needed");
+      },
+    })
+  ).decision;
+  check(
+    d.shouldReply &&
+      d.replySource === "intent_gate_policy" &&
+      !d.leadEligible &&
+      !d.handoffRequired,
+    "safe greeting",
+  );
+  check(
+    !d.blackBoxTrace.model && !d.blackBoxTrace.followupConsentPrompt,
+    "no AI conversion credit",
+  );
+  check(
+    !(await planEnquiry({ ...i, openAiEnabled: false })).decision.shouldReply,
+    "AI hold observed",
+  );
+}
 console.log("SALES20 policy checks", n, "PASS");
