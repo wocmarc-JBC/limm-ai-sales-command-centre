@@ -260,14 +260,14 @@ export function comparison(d: View, x: Advice) {
   );
   if (!priceCheck || d.quoted || d.lane === "watch") return;
   // The deliverable is a comparison of the outside offer, not simply a new estimate.
-  const obligations = validText(d.staff, 231, 12)
+  const obligations = validText(d.staff, 272, 12)
     ? d.staff
     : "Verify the earlier promised review and any reply before proceeding.";
   x.next =
     obligations +
-    " The estimator owes a direct answer on whether the supplied price is fair for the same scope and exclusions.";
+    " Assess price fairness against the same scope. Verify a reply on both questions.";
   x.guide =
-    "Explain the like-for-like comparison and whether the team can improve the offer, once verified. Avoid quoting a figure without approval.";
+    "Present the estimator’s comparison of specifications and exclusions, whether the existing cost is fair, and whether LIMM can quote more competitively. Get approval first.";
 }
 export async function review(p: Packet, attempts = 3) {
   const d = prepare(p);
@@ -293,6 +293,30 @@ export async function review(p: Packet, attempts = 3) {
         i > 0 || frames.length > 0 ? "gpt-5.4" : "gpt-4.1",
       );
       const x = validate(raw, d, frames);
+      if (
+        x.lines.length &&
+        d.commitment &&
+        d.task === "check_files" &&
+        d.turns.some(
+          (t) =>
+            t.role === "client" &&
+            /[0-9]+\s*(?:pieces|pcs|units)/i.test(t.content),
+        )
+      ) {
+        const qty = d.turns.find(
+          (t) =>
+            t.role === "client" &&
+            /[0-9]+\s*(?:pieces|pcs|units)/i.test(t.content),
+        )!.key;
+        if (x.lines.length < 8 && !x.lines.some((l) => l.source === qty))
+          x.lines.push({
+            item: "Verify the client's stated quantities against drawings",
+            source: qty,
+            basis: "context",
+            check:
+              "Reconcile quantities and assumptions before comparing inclusions.",
+          });
+      }
       // The staff obligation must survive media extraction and corrections.
       // Attach it to the proposed action, never to the conversation guide or quote lines.
       const duty = d.commitment || d.task === "delivery_failure" ? d.staff : "";
@@ -307,6 +331,16 @@ export async function review(p: Packet, attempts = 3) {
       comparison(d, x);
       validate(x, d, frames);
       const g = await assess(d, x, frames);
+      if (process.env.VERCEL === "1" && !(!g.critical && total(g) >= 9))
+        console.info(
+          "CC19_RECHECK",
+          g.issue,
+          total(g),
+          g.critical,
+          Boolean(d.commitment),
+          x.next.length,
+          x.lines.length,
+        );
       if (!g.critical && total(g) >= 9)
         return {
           ...x,
