@@ -259,6 +259,60 @@ export function comparison(d: View, x: Advice) {
       ),
   );
   if (!priceCheck || d.quoted || d.lane === "watch") return;
+  // Engineer-led cost comparisons need a quantified base and a separate check of the outside offer.
+  // Only copy dimensions explicitly supplied by the buyer, never rates, totals or pixel estimates.
+  const buyer = d.turns.filter((t) => t.role === "client");
+  const piles = buyer.find(
+    (t) =>
+      /\bmicro[- ]?piles?\b/i.test(t.content) &&
+      /\b\d{1,4}\s*(?:pieces?|pcs)\b/i.test(t.content),
+  );
+  const comparison = buyer.find(
+    (t) =>
+      /\bfair (?:price|quote)/i.test(t.content) &&
+      /\b\d{1,4}\s*mm\b/i.test(t.content),
+  );
+  if (piles && comparison && d.commitment) {
+    const qty = piles.content.match(/\b(\d{1,4})\s*(?:pieces?|pcs)\b/i)?.[1];
+    const depth = piles.content.match(/\b(\d{1,3}(?:\.\d{1,2})?)\s*m\b/i)?.[1];
+    const size = comparison.content.match(/\b(\d{1,4})\s*mm\b/i)?.[1];
+    if (qty && depth && size) {
+      const method = /driven micro/i.test(piles.content) ? "driven " : "";
+      const promise = d.staff.match(/(?:two|[0-9]+)[- ]day/i)?.[0];
+      x.next =
+        "Estimator to check the overdue " +
+        (promise ? promise + " " : "") +
+        "reply now. Verify the uploaded piling quotation, soil report and structural plans. Compare specifications and inclusions, assess whether the outside rate is fair and prepare LIMM’s alternative quotation for approval. Confirm the client gets both answers.";
+      x.lines = [
+        {
+          item:
+            qty +
+            " " +
+            method +
+            "micropiles at an estimated " +
+            depth +
+            " m depth",
+          basis: "request",
+          source: piles.key,
+          check:
+            "Verify quantity and depth against the final structural design, ground report and site access.",
+        },
+        {
+          item: "Outside offer uses a stated " + size + " mm size",
+          basis: "context",
+          source: comparison.key,
+          check:
+            "Check like-for-like scope, mobilisation, testing, exclusions and whether a better offer is possible.",
+        },
+        ...x.lines.filter((l) => l.basis === "drawing").slice(0, 2),
+      ];
+      x.guide =
+        "Explain whether the competing offer is fair, how inclusions differ and whether LIMM can improve it once the estimator has verified the rates.";
+      x.risk =
+        "Client figures are estimates. Reconcile the final engineering design and every original attachment before pricing. Escalate missing information to the estimator.";
+      return;
+    }
+  }
   // The deliverable is a comparison of the outside offer, not simply a new estimate.
   const obligations = validText(d.staff, 272, 12)
     ? d.staff
