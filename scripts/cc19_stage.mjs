@@ -23,6 +23,27 @@ globalThis.fetch = async (url, o = {}) => {
     if (++calls > 350 || tokens > 550000) throw Error("review budget");
     const r = await native(url, o);
     if (r.ok) tokens += (await r.clone().json()).usage?.total_tokens || 0;
+    if (r.status === 429) {
+      const data = await r
+        .clone()
+        .json()
+        .catch(() => ({}));
+      const code = data?.error?.code || "";
+      const timing = [
+        "retry-after",
+        "x-ratelimit-reset-requests",
+        "x-ratelimit-reset-tokens",
+        "x-ratelimit-remaining-tokens",
+        "x-ratelimit-remaining-requests",
+      ]
+        .map((key) => r.headers.get(key))
+        .map((v) => (/^[0-9smhd.]{1,18}$/.test(v || "") ? v : null));
+      console.warn(
+        "CC19_RATE",
+        /^[a-z_0-9]{1,36}$/.test(code) ? code : "unknown",
+        JSON.stringify(timing),
+      );
+    }
     return r;
   }
   assert.equal(x.origin, "https://rsdzfzkgkvzfuuyaoymp.supabase.co");
