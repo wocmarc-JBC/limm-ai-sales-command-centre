@@ -208,6 +208,11 @@ export function salesGuidance(c: Context) {
   const start = opening(c);
   if (start === "welcome")
     return "First contact, only a greeting. Welcome them to LIMM Works and ask how you can help today, in their language. No categories, project assumption, sales or vendor question. Role uncertain, move clarify, no permission.";
+  if (
+    start === "information" &&
+    /\b(?:this|that|it)\s*[!.?]*$/i.test(c.latest.trim())
+  )
+    return "The word this has no matching attachment or earlier context. Welcome them and acknowledge that you need to see what they mean. Give an easy way to point to it and explain what that unlocks. For example: Hi, happy to help. We handle renovations in Singapore. Which item did you mean? A screenshot or a few words would help us explain the work involved and what affects the cost. Ask only ONE question. No assumed property, ad, specific project or claim about an unseen offer. Set role=uncertain, move=clarify and permission=false.";
   if (start === "information")
     return "Answer this general information request first. Give a useful orientation before asking what they saw. Say we handle renovations in Singapore and can check plans, outline what the work involves and what affects cost. Ask ONE short question about which work or post they meant. No shopping list. Set role=uncertain and move=clarify and permission=false. No assumed customer property, vendor sorting or consent.";
   if (start === "initial")
@@ -246,6 +251,16 @@ export function salesChecks(p: Plan, c: Context) {
       !/construction|renovation|装修/i.test(p.text)
     )
       return ["answer_what_limm_does_then_ask_interest"];
+    if (
+      start === "information" &&
+      /\b(?:this|that|it)\s*[!.?]*$/i.test(c.latest.trim()) &&
+      !/screen ?shot|few words|describe|description|tell me what|tell us what|which item|which part|which detail/i.test(
+        p.text,
+      )
+    )
+      return [
+        "clarify_missing_reference_with_a_screenshot_or_short_description",
+      ];
     if (start === "welcome" && p.text.length > 134)
       return ["keep_greeting_light"];
   }

@@ -781,6 +781,18 @@ try {
   const specialist = all.filter((x) => checksByTopic.includes(x.t));
   console.log("CC_TECHNICAL_SAMPLE", JSON.stringify(summary(specialist)));
   console.log("CC_SALES", JSON.stringify(sales));
+  // Only local replay row numbers and model scores. No client text or identifiers.
+  for (const k of salesAxes)
+    console.log(
+      "CC_LEARN",
+      k,
+      buyers
+        .filter((r) => [0, 1].includes(r.sales[k]))
+        .sort((a, b) => a.sales[k] - b.sales[k])
+        .slice(0, 24)
+        .map((r) => r.ref + "=" + r.sales[k])
+        .join(" "),
+    );
   for (const category of new Set(all.map((r) => r.category))) {
     const z = all.filter((r) => r.category === category);
     const q = salesReport(z.filter((x) => x.buyer));
