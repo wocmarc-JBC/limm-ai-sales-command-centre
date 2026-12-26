@@ -5,6 +5,8 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const {
   comparisonEvidence,
+  diagnostic,
+  reviewLocations,
   comparison,
   prepare,
   validate,
@@ -255,6 +257,34 @@ for (const changes of [
 ])
   check(scopeForQuotation({ ...base, ...changes }, "one", "active") === "");
 check(scopeForQuotation(base, "one", undefined) === "");
+const locs = reviewLocations(prepare(ask), raw, [
+  { key: "F2p1" },
+  { key: "F4p3" },
+  { key: "untrusted@example.invalid" },
+]);
+const pointer = {
+  field: "row_1",
+  reason: "conflicting_specs",
+  evidence: "F2p1",
+};
+check(
+  diagnostic({ failureLocation: pointer }, locs) ===
+    "row_1/conflicting_specs/F2p1",
+);
+for (const patch of [
+  { field: "row_8" },
+  { field: "client's private text" },
+  { reason: "free text" },
+  { evidence: "T99" },
+  { evidence: "F9p9" },
+  { evidence: "untrusted@example.invalid" },
+  { evidence: "F2p1\\ntext" },
+]) {
+  check(
+    diagnostic({ failureLocation: { ...pointer, ...patch } }, locs) ===
+      "no_location",
+  );
+}
 const prior = globalThis.fetch;
 const key = process.env.OPENAI_API_KEY;
 try {
@@ -285,6 +315,11 @@ try {
         if (scenario === "wrong-turn") result.lines[0].source = "T2";
       } else {
         assert.equal(name, "cc19_assessment");
+        const loc =
+          body.response_format.json_schema.schema.properties.failureLocation;
+        assert(loc.properties.field.enum.includes("row_2"));
+        assert(loc.properties.evidence.enum.includes("T1"));
+        assert(!loc.properties.evidence.enum.includes("T7"));
         const item = JSON.parse(body.messages[1].content.at(-1).text).proposal;
         assert.equal(item.comparison.outsideTermsAreReferenceOnly, true);
         assert.deepEqual(item.lines, raw.lines);
