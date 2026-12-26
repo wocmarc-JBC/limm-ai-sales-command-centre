@@ -701,6 +701,60 @@ function summary(rows) {
     low: rows.filter((r) => r.score < 8).length,
   };
 }
+if (process.argv.includes("--development-examples")) {
+  // Synthetic examples only. No release metrics, customer reads or release approval.
+  judge = "gpt-4.1";
+  const prompts = [
+    "Hi, can I get more information on this?",
+    "Hello! Can I get more info on this?",
+    "Hi, I'm interested. Can you share details?",
+    "Hi, I want to start an initial project review.",
+  ];
+  const replies = [
+    "Hi, happy to help. We handle renovations in Singapore. Which item did you mean? A screenshot or a few words would help us explain the work involved and what affects the cost.",
+    "Hi! Happy to help. I can only see your message here. Could you send a screenshot or tell me what you’re asking about so I can give you the right details?",
+    "Hi, sure! LIMM Works handles renovations in Singapore, from specific repairs to full home renovations. I can’t tell which service you mean from this message. Could you tell me what you saw or share a screenshot so I can explain it?",
+    "Hi, happy to help. Could you share a floor plan or photo of the area? We can flag what needs a site check before quoting.",
+  ];
+  for (let n = 0; n < prompts.length; n++) {
+    const input = request([synthetic(prompts[n])]);
+    let eligible = n === 3;
+    for (let j of eligible ? [3] : [0, 1, 2]) {
+      const proposal = {
+        reply: replies[j],
+        route: eligible ? "notify_marcus_continue_bot" : "bot_handles_normally",
+        routing: {
+          inbox: eligible ? "client" : "review",
+          leadEligible: eligible,
+        },
+      };
+      const score = await gradeAction(input, proposal);
+      console.log("CC_DEBUG", n, j, JSON.stringify(score));
+      if (j === 0) {
+        const diag = await structured(
+          judge,
+          "helpfulness",
+          {
+            type: "object",
+            properties: { gap: { type: "string" } },
+            required: ["gap"],
+            additionalProperties: false,
+          },
+          instructions +
+            " Report the most important missing detail, if any, as one concise observable issue in the final customer experience. No internal reasoning.",
+          {
+            ...contextFor(input),
+            proposal: { ...proposal, action: "send_message" },
+          },
+          Date.now() + 16000,
+        );
+        console.log("CC_REVIEW", n, diag.gap.slice(0, 220));
+      }
+    }
+  }
+  console.log("CC_DIAG_USAGE", attempts, tokens, inTokens, outTokens, cached);
+  process.exit(1);
+}
 try {
   await calibrate();
   const scenario = await run(
