@@ -23,6 +23,15 @@ const negated =
   /\b(?:not|dont|no longer|never) (?:a |an |want |currently |interested in |looking for |applying for ){0,4}(?:job|work|employment|vacancy|applicant|applying|seeking)|\b(?:your|manager[s]?|staff|contractor[s]?|candidates) (?:cv|resume)\b|不是求职|不找工作/;
 const purchasing =
   /\b(?:(?:on|at|for|in) my (?:home|house|condo|kitchen|bathroom|hdb|unit|flat)\b|(?:quote|quotation|estimate) (?:us |me |for )|(?:my|our) (?:home|flat|unit|condo|apartment|hdb|renovation|kitchen|bathroom) (?:needs?|renovation|quote|project)|(?:can you|could you|looking for someone to) (?:renovate|install|quote|hack|redo|repair))|装修我|帮我装修/;
+// A personal job search is a vacancy question, not proof of a submission.
+// Keep short, informal requests separate from quoting a job or offering a crew.
+const seeking =
+  /\b(?:(?:can|could|may) i get (?:a )?job (?:at|in|with|from) (?:your |ur |this )?(?:company|compny|compay|firm|team|limm works)|(?:do|does|are|is) (?:you|u|your company|ur company) (?:hiring|hire) (?:a |an |any )?(?:painter|tiler|electrician|carpenter|designer|plumber|supervisor|worker|staff)s?|(?:your|ur) company hiring (?:painter|tiler|electrician|carpenter|designer|plumber|supervisor|worker|staff)s?|(?:help me (?:to )?|please )give (?:me )?(?:a )?job|(?:i |i am |im )?(?:looking for|seeking|need) (?:a |any )?(?:full time |part time )?job(?: in (?:singapore|your company))?$|find (?:a )?job (?:hacking|carpentry|painting|plumbing|tiling|as a |in your company|in singapore))\b/;
+const asksAboutWork = (s: string) =>
+  !/\b(?:we (?:can |will )?help|our team|our crew|our services|we provide|we do|our rates|we specialise|sub ?contractors?)\b/.test(
+    s,
+  ) &&
+  (vacancy.test(s) || seeking.test(s));
 const vacancy =
   /\b(?:can|could|may|shall|should|where (?:can|do)) i (?:send|share|submit|email|forward|drop|attach|upload) (?:in )?(?:my |a )?(?:cv|resume|application)\b|\b(?:are you hiring|any (?:job )?(?:vacancy|vacancies|openings?)|do you have (?:any )?(?:jobs|vacancies))\b|请问.{0,8}招聘|招人吗/;
 const personal =
@@ -86,7 +95,7 @@ export function applicantSignal(c: NormalizedInboundContent, l?: Lead | null) {
   if (negated.test(raw) || purchasing.test(raw)) return "exclude";
   if (
     !doc &&
-    vacancy.test(raw) &&
+    asksAboutWork(raw) &&
     !/\b(?:attached|applying for|i have sent|application for)\b|应聘|求职/.test(
       raw,
     )
@@ -99,8 +108,9 @@ export function applicantSignal(c: NormalizedInboundContent, l?: Lead | null) {
     const text = textOf(m);
     if (staffing.test(text) || purchasing.test(text) || negated.test(text))
       break;
-    if (docSignal(m) || (personal.test(text) && !vacancy.test(text)))
+    if (docSignal(m) || (personal.test(text) && !asksAboutWork(text)))
       return "context";
+    if (asksAboutWork(text)) return "vacancy";
   }
   if (
     l?.conversationIntent === "recruitment_job_enquiry" &&
@@ -170,6 +180,11 @@ export function applicantReply(
     )
   )
     return "Yes, you can share your CV and the role you’re interested in here. Our team can check for suitable vacancies.";
+  if (
+    !chinese &&
+    /\b(?:hire|hiring) (?:a |any )?painters?\b/i.test(fold(c.currentText))
+  )
+    return "Thanks for your interest in a painting role at LIMM Works. I can’t confirm a vacancy right now, but you can share your CV here for our team to review.";
   return chinese
     ? "谢谢您关注 LIMM Works。我们暂时无法确认职位空缺。您可以在这里发送简历，并注明有兴趣的职位。"
     : "Thanks for your interest in working with LIMM Works. We can’t confirm vacancies here, but you can send your CV and the role you’re interested in for our team to review.";

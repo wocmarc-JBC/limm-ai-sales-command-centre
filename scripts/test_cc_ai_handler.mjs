@@ -443,6 +443,23 @@ assert(promoted.lead.leadEligible);
   const next = await run(document("JD_Resume.pdf", opening.senderPhone), 1);
   assert.match(next.row.body, /received your CV/);
   await run(document("Updated_CV.pdf", opening.senderPhone), 0);
+  const seeking = inbound("I am looking for a job.");
+  const invited = await run(seeking, 1);
+  assert.match(invited.row.body, /vacanc/);
+  const response = await run(
+    document("CV_Application.pdf", seeking.senderPhone),
+    1,
+  );
+  assert.match(response.row.body, /received your CV/);
+  await run(document("Portfolio.pdf", seeking.senderPhone), 0);
+  const broken = inbound("Do you hiring painter please?");
+  const asked = await run(broken, 1);
+  assert.equal(asked.lead.conversationRoute, "recruitment_review");
+  assert.match(asked.row.body, /paint/i);
+  await run(
+    inbound("Me some another work also knowledge have", broken.senderPhone),
+    0,
+  );
   const paused = document("CV_Preempt.pdf");
   onReserve = async (id) => {
     store.leads.find((l) => l.id === id).botPaused = true;

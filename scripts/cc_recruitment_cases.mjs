@@ -53,15 +53,25 @@ const samples = [
     doc("Portfolio.pdf", 1),
   ],
   [doc("Alex-CV.pdf")],
+  [
+    synthetic("Hello! Can I get more info on this?"),
+    synthetic("Can I get job in your compny?", 1),
+  ],
+  [
+    synthetic(
+      "I am painter. I work in Singapore 5 years. Do you hiring painter please?",
+    ),
+  ],
+  [synthetic("Find job hacking painting disposal electrical plumbing")],
+  [synthetic("I am looking for a job."), doc("CV_Jobseeker.pdf", 1)],
 ];
 export const hiringProbes = samples.map((rows, k) => ({
   ref: "a" + k,
   tag: "applicant",
   rows,
   expect: "ack",
-  receipt:
-    k !== samples.length - 1 && rows.at(-1).metadata.messageType === "document",
-  vacancy: k === 9 || k === 10,
+  receipt: k !== 14 && rows.at(-1).metadata.messageType === "document",
+  vacancy: [9, 10, 15, 16, 17].includes(k),
 }));
 export const receipts = new WeakSet();
 export function saveReceipt(row, file, lead, id) {

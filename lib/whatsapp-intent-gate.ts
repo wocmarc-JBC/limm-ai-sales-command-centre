@@ -383,7 +383,11 @@ function classifyDeterministically(input: {
   const protectedRole=Boolean(manual||lead?.deskSectionManualOverride||isExistingClient(lead)||hasActiveSalesConversationContext(lead));
   if(application==="agency" && !role.buyer && !protectedRole)
     return result("vendor_supplier_solicitation",0.99,"staffing_service","job_subcon");
-  if(!protectedRole && !role.buyer && !role.previousBuyer && !role.previousOffer && lead?.deskSection!=="supplier" &&
+  // The older trade classifier also puts personal job searches in job_subcon.
+  // Allow their subsequent application without overriding a confirmed supplier.
+  const priorSearch = role.previousOffer==="job_subcon" && role.jobContext &&
+    (!lead?.conversationRoute || lead.conversationRoute==="recruitment_review" || lead.conversationRoute==="intent_review");
+  if(!protectedRole && !role.buyer && !role.previousBuyer && (!role.previousOffer || priorSearch) && lead?.deskSection!=="supplier" &&
       ["cv","application","context","vacancy"].includes(application))
     return result("recruitment_job_enquiry",0.99,"applicant_"+application,"job_subcon");
   if (application!=="exclude" && application!=="agency" && !protectedRole && ((!role.buyer && employment.test(role.current)) || hasRecruitmentSignal(text) || /\b(?:looking for work|need a job|job openings?|vacancies|any vacancy|job seeker|job wanted)\b|找工|应聘|招工/.test(text)))

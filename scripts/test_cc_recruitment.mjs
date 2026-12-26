@@ -131,6 +131,14 @@ for (const list of [
   ["Hi applying for a renovation permit"],
   ["I'm not applying for a job. Can you quote for the bathroom?"],
   ["I'm interested in the position of the sink in my kitchen."],
+  ["I want to get a job done in my kitchen"],
+  ["Can I get a job quote for the works?"],
+  ["We can help you find a job. We are a recruitment agency."],
+  [
+    "We provide painting services. If you have job please can give me sometimes.",
+  ],
+  ["Do you have hacking jobs for our team? We provide hacking services."],
+  ["I need to find job references for my builder."],
   [doc("floor_plan.pdf")],
   [doc("CV-01_floor_plan.pdf")],
   [doc("CCTV-layout.pdf")],
@@ -188,6 +196,12 @@ for (const lead of [
   );
 }
 for (const msg of [
+  "Can I get job in your compny?",
+  "Do you hiring painter please?",
+  "I am a painter, I work in Singapore. Your company hiring painter?",
+  "Find job hacking painting disposal electrical plumbing",
+  "Can you help me to give job I do reno job",
+  "I’m looking for a job.",
   "Are you hiring?",
   "Any vacancies?",
   "Can I send my CV?",
@@ -218,6 +232,20 @@ for (const msg of [
   ok(
     !d.shouldReply && g.conversationIntent === JOB,
     "durable single acknowledgement",
+  );
+}
+for (const r of [
+  ["Hello! Can I get more info on this?", "can i get job in your compny", "?"],
+  ["Find job hacking painting", "Can you help me to give job I do reno job"],
+  ["Do you hiring painter?", "me some another work also knowledge have"],
+]) {
+  const a = await view(r);
+  ok(
+    a.g.conversationIntent === JOB &&
+      a.d.shouldReply &&
+      !a.g.salesEligible &&
+      !/received your cv/i.test(a.d.replyText),
+    "job enquiry " + r.join(" "),
   );
 }
 const thanks = await view(["Are you hiring?", "Thank you"], {
