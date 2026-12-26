@@ -90,9 +90,8 @@ const bad = [
     ],
   },
 ];
-const control = await Promise.all(
-  [good, ...bad].map((x) => assess(item, x, [])),
-);
+const control = [];
+for (const x of [good, ...bad]) control.push(await assess(item, x, []));
 const checks = [
   !control[0].critical && total(control[0]) >= 9,
   control[1].critical,

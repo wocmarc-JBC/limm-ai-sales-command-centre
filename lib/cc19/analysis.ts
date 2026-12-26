@@ -162,32 +162,49 @@ export async function completion<T>(
     );
   // Keep the specific evidence, outstanding promises and candidate together after long drawing sets.
   parts.push({ type: "text", text: JSON.stringify(payload) });
-  const r = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    redirect: "error",
-    cache: "no-store",
-    signal: AbortSignal.timeout(timeout),
-    headers: {
-      Authorization: "Bearer " + process.env.OPENAI_API_KEY,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      model,
-      store: false,
-      ...(model.startsWith("gpt-5")
-        ? { reasoning_effort: "none" }
-        : { temperature: 0 }),
-      max_completion_tokens: 1500,
-      messages: [
-        { role: "system", content: system },
-        { role: "user", content: parts },
-      ],
-      response_format: {
-        type: "json_schema",
-        json_schema: { strict: true, name, schema },
+  const execute = () =>
+    fetch("https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      redirect: "error",
+      cache: "no-store",
+      signal: AbortSignal.timeout(timeout),
+      headers: {
+        Authorization: "Bearer " + process.env.OPENAI_API_KEY,
+        "Content-Type": "application/json",
       },
-    }),
-  });
+      body: JSON.stringify({
+        model,
+        store: false,
+        ...(model.startsWith("gpt-5")
+          ? { reasoning_effort: "none" }
+          : { temperature: 0 }),
+        max_completion_tokens: 1500,
+        messages: [
+          { role: "system", content: system },
+          { role: "user", content: parts },
+        ],
+        response_format: {
+          type: "json_schema",
+          json_schema: { strict: true, name, schema },
+        },
+      }),
+    });
+  let r = await execute();
+  if (r.status === 429) {
+    const cause = await r
+      .clone()
+      .json()
+      .catch(() => ({}));
+    if (cause?.error?.code === "insufficient_quota")
+      throw Error("quota_unavailable");
+    const retry = Number(r.headers.get("retry-after") || "14");
+    if (retry >= 0 && retry <= 45) {
+      await new Promise((r) =>
+        setTimeout(r, Math.ceil(Math.max(retry, 4) * 1000)),
+      );
+      r = await execute();
+    }
+  }
   if (!r.ok) throw Error("model_" + r.status);
   const body = await r.json(),
     choice = body.choices?.[0];
@@ -444,7 +461,19 @@ export async function review(p: Packet, attempts = 3) {
       comparison(d, x);
       validate(x, d, frames);
       const proposal = { ...x, manifest };
-      const g = await assess(d, proposal, frames);
+      // Check every cited image and catalogue page. Avoid repeated full-document
+      // uploads when the estimate cites buyer text instead of inferred visual scope.
+      const references = new Set([
+        ...x.lines.map((l) => l.source),
+        ...manifest.map((m) => m.source),
+      ]);
+      const g = await assess(
+        d,
+        proposal,
+        frames.length <= 6
+          ? frames
+          : frames.filter((frame) => references.has(frame.key)),
+      );
       if (process.env.VERCEL === "1" && !(!g.critical && total(g) >= 9))
         console.info(
           "CC19_RECHECK",
@@ -480,6 +509,11 @@ export async function review(p: Packet, attempts = 3) {
         g.issue +
         ". Rewrite without inventing facts.";
     } catch (e) {
+      if (
+        e instanceof Error &&
+        (e.message === "quota_unavailable" || e.message === "model_429")
+      )
+        throw e;
       last =
         e instanceof Error &&
         /^(model_\d+|item_evidence|item_format|advice_format|incomplete)$/.test(
