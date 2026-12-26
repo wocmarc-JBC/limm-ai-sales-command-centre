@@ -168,7 +168,50 @@ const reviewExamples: Record<string, string> = {
   finish:
     "clarify preparation and protection as well as the finish when comparing options",
 };
+export function opening(c: Context) {
+  if (
+    c.history.length ||
+    c.kind !== "text" ||
+    c.facts.attachments ||
+    c.facts.addressOnFile ||
+    c.facts.timeOnFile ||
+    c.facts.budgetOnFile
+  )
+    return "";
+  const t = c.latest
+    .toLowerCase()
+    .replace(/[!.,?，。！？\s]+/g, " ")
+    .trim();
+  if (
+    /\binitial project review\b/.test(t) &&
+    !/\b(?:when|what|how|why|price|quote|compare|call|meet|budget|visit|later|already|sent|following up|update|piling|supply|no|not)\b/.test(
+      t,
+    )
+  )
+    return "initial";
+  if (c.facts.property || !t) return "";
+  if (
+    /^(?:hi+|hello+|hey|morning|good morning|good afternoon|good evening|你好|您好)(?: sir| there| limm(?: works)?)?$/.test(
+      t,
+    )
+  )
+    return "welcome";
+  if (
+    /^(?:(?:hello|hi|hey) )?(?:(?:may|can|could) i (?:get|have|know) (?:more )?(?:info|information|details)(?: (?:on|about) (?:this|that|it))?|(?:i )?(?:saw|noticed) your (?:business|post|ad|advert|advertisement)(?: (?:on|in))?(?: social media)?(?: facebook| instagram| fb)?(?: what do you do)?|what do you do)$/.test(
+      t,
+    )
+  )
+    return "information";
+  return "";
+}
 export function salesGuidance(c: Context) {
+  const start = opening(c);
+  if (start === "welcome")
+    return "First contact, only a greeting. Welcome them to LIMM Works and ask how you can help today, in their language. No categories, project assumption, sales or vendor question. Role uncertain, move clarify, no permission.";
+  if (start === "information")
+    return "Answer this general information request first. Briefly introduce LIMM Works as a Singapore renovation contractor, name one or two types of work and ask which service or post they would like more detail about. Role uncertain, move clarify. No assumed customer property, vendor sorting or consent.";
+  if (start === "initial")
+    return "An owner is actively requesting an initial review. Welcome them. Start with one easy request for a floor plan or a photo if available. Say specifically how the team can use it, for example to identify which changes can be checked from the layout and what would need a site check before quoting. One useful question. Skip property, budget, timeline and other intake, no permission at this point. Use the stated trade if supplied. No claims of seeing files or doing work.";
   const s = salesRead(c);
   if (s.step === "invite")
     return "The buyer has access and asks how to proceed. Give ONE reason for an optional site visit and ask whether it would help. Only that question. No plan, file, consent or other request.";
@@ -186,6 +229,26 @@ export function salesGuidance(c: Context) {
   return "";
 }
 export function salesChecks(p: Plan, c: Context) {
+  const start = opening(c);
+  if (start === "welcome" || start === "information") {
+    if (
+      p.role !== "uncertain" ||
+      p.move !== "clarify" ||
+      p.permission ||
+      !/[\?？]/.test(p.text) ||
+      /(?:supplier|vendor|contractor looking|sell(?:ing)?|offer(?:ing)? (?:your )?services|provide (?:your )?services|employment|job (?:seeker|application)|renovat(?:ing|e) your|site visit|sales team|your project|your (?:home|house)|property type|budget|联系供应商|业主|供应商|求职|合作|提供服务)/i.test(
+        p.text,
+      )
+    )
+      return ["welcome_without_classifying_sender_or_assuming_a_project"];
+    if (
+      start === "information" &&
+      !/construction|renovation|装修/i.test(p.text)
+    )
+      return ["answer_what_limm_does_then_ask_interest"];
+    if (start === "welcome" && p.text.length > 134)
+      return ["keep_greeting_light"];
+  }
   if (p.role !== "buyer" || ["quiet", "hold"].includes(p.move)) return [];
   const r = salesRead(c),
     text = p.text,
@@ -200,6 +263,17 @@ export function salesChecks(p: Plan, c: Context) {
     /\b(?:when|what (?:day|time)|which day|how about|could we|can we|shall|would|like to|let.s|arrange|organise|check|set up|suggest|prefer|happy to|schedule|book).{0,50}(?:meet|visit|come (?:by|down|over)|drop by|site inspection|site survey|call you)|(?:visit|meet|come down|call you).{0,20}\?|(?:安排|建议|方便|什么时候|可以).{0,10}(?:上门|见面|约时间|打电话)/i.test(
       text,
     );
+  if (
+    start === "initial" &&
+    (!/\b(?:layout|plan|photos?|sketch|drawing)\b|照片|平面图/i.test(text) ||
+      /(?:property type|timeline|budget|type of property|what kind of property)/i.test(
+        text,
+      ) ||
+      !/check|assess|identify|spot|understand|see|work out|help us|advise|suggest|guide|了解|确认|评估|看/i.test(
+        text,
+      ))
+  )
+    issues.push("one_easy_input_and_one_concrete_check_it_enables");
   if (r.remote && (proposing || p.move === "meeting"))
     issues.push("respect_remote_or_no_keys");
   if (

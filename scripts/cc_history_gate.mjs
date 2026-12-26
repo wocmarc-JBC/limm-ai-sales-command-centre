@@ -617,6 +617,10 @@ async function assess(task) {
     ref: task.ref,
     score,
     sales: Object.fromEntries(salesAxes.map((k) => [k, output[k]])),
+    category:
+      createRequire(import.meta.url)("@/lib/cc-sales").opening(contextFor(i)) ||
+      trace.salesStep ||
+      "other",
     buyer: output.buyer,
     salesViolation,
     critical,
@@ -768,6 +772,18 @@ try {
   const specialist = all.filter((x) => checksByTopic.includes(x.t));
   console.log("CC_TECHNICAL_SAMPLE", JSON.stringify(summary(specialist)));
   console.log("CC_SALES", JSON.stringify(sales));
+  for (const category of new Set(all.map((r) => r.category))) {
+    const z = all.filter((r) => r.category === category);
+    const q = salesReport(z.filter((x) => x.buyer));
+    console.log(
+      "CC_DETAIL",
+      category,
+      z.length,
+      summary(z).mean,
+      summary(z).low,
+      salesAxes.map((axis) => q[axis].byThread).join(","),
+    );
+  }
   console.log("CC_USAGE", attempts, tokens, inTokens, outTokens, cached);
   const pass =
     qualified(sales) &&

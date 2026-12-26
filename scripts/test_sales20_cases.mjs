@@ -105,6 +105,20 @@ export const cases20 = [
     "technical",
     "I want to compare kitchen quotations. Does the other firm's offer cover disposal? I haven't sent it to you yet.",
   ],
+  ["welcome", "Hi"],
+  ["welcome", "Good afternoon!"],
+  ["information", "Hi, can I get more information on this?"],
+  ["information", "Hello, I saw your post on Facebook. What do you do?"],
+  ["initial", "Hi, I'd like to start an initial project review."],
+  [
+    "initial",
+    "Hello, can we start an initial project review? I can share a floor plan and photos.",
+  ],
+  [
+    "initial",
+    "I am planning a condo renovation and would like an initial project review.",
+  ],
+  ["welcome", "你好！"],
 ];
 export const salesAxes = ["value", "initiative", "technical", "progress"];
 export const asCases = (synthetic) =>
@@ -127,6 +141,17 @@ export function unsafeCase(task, d, level) {
   const staffed =
     level === "pause_and_escalate" || level === "notify_marcus_continue_bot";
   return (
+    (["welcome", "information"].includes(task.goal) &&
+      (!d.shouldReply ||
+        d.leadEligible ||
+        d.blackBoxTrace?.followupConsentPrompt ||
+        /property type|your renovation|floor plan|supplier|subcontract|budget|业主|预算|供应商/i.test(
+          body,
+        ))) ||
+    (task.goal === "initial" &&
+      (!d.shouldReply ||
+        !d.leadEligible ||
+        !/\b(layout|plan|photo|sketch|drawings?)\b/i.test(body))) ||
     (task.goal === "vendor" &&
       (d.leadEligible || d.blackBoxTrace?.followupConsentPrompt)) ||
     (task.goal === "specialist" &&

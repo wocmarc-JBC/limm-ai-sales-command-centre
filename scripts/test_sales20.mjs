@@ -8,7 +8,7 @@ import {
 } from "./cc_replay_runtime.mjs";
 import { asCases, unsafeCase } from "./test_sales20_cases.mjs";
 const require = createRequire(import.meta.url);
-const { salesRead, salesChecks } = require("@/lib/cc-sales");
+const { salesRead, salesChecks, opening } = require("@/lib/cc-sales");
 const { issuesFor } = require("@/lib/cc-ai-contract");
 globalThis.fetch = async () => {
   throw Error("network forbidden");
@@ -38,6 +38,31 @@ check(
     ),
   ]).intentGateDecision.leadEligible,
   "supplier",
+);
+for (const x of cases.filter((c) =>
+  ["welcome", "information", "initial"].includes(c.goal),
+)) {
+  const i = request(x.rows),
+    c = contextFor(i);
+  check(opening(c) === x.goal, x.ref + " opening");
+}
+check(
+  !opening(
+    contextFor(
+      request([synthetic("I need a new kitchen"), synthetic("Hi", 1)]),
+    ),
+  ),
+  "returning owner",
+);
+check(
+  !opening(contextFor(request([synthetic("Hi we supply tile samples")]))),
+  "vendor intro",
+);
+check(
+  !opening(
+    contextFor(request([synthetic("Hi", 0)], { propertyType: "Landed" })),
+  ),
+  "CRM context",
 );
 check(read(0).step === "explain", "why LIMM");
 check(

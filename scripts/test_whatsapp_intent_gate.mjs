@@ -141,7 +141,15 @@ const repeatedVendorDecision = orchestrateWhatsAppConversationReply({
   providerMessageId: "wamid.intent.inbound.3",
   intentGateDecision: repeatedVendorGate
 });
-check("Vendor acknowledgement is one-time", !repeatedVendorDecision.shouldReply && /already_sent/.test(repeatedVendorDecision.intentionalNoReplyReason ?? ""), repeatedVendorDecision.intentionalNoReplyReason ?? "");
+// A known business sender is suppressed before the first-contact acknowledgement guard.
+check("Known supplier never re-enters initial intake", repeatedVendorGate.primaryIntent === "existing_vendor_or_business_contact" && !repeatedVendorGate.leadEligible && !repeatedVendorDecision.shouldReply && !repeatedVendorDecision.replyText && repeatedVendorDecision.intentionalNoReplyReason === "existing_vendor_or_business_contact_suppressed", repeatedVendorDecision.intentionalNoReplyReason ?? "");
+// Re-present the original classification to exercise the independent duplicate guard.
+const duplicateAck = orchestrateWhatsAppConversationReply({
+  inboundMessageText: vendorText, inboundMessageType:"text", lead:lead(),
+  previousMessages:[vendorInbound,priorAck], autoReplyEnabled:true, openAiEnabled:false,
+  providerMessageId:"wamid.intent.inbound.4",intentGateDecision:vendorGate
+});
+check("Vendor acknowledgement is one-time", !duplicateAck.shouldReply && !duplicateAck.replyText && /already_sent/.test(duplicateAck.intentionalNoReplyReason ?? ""), duplicateAck.intentionalNoReplyReason ?? "");
 
 const cases = [
   ["genuine_new_renovation_lead", "Hi, I need a full renovation for my 5-room HDB.", true],

@@ -401,6 +401,11 @@ function classifyDeterministically(input: {
     if (role.buyer) return clarify("business_contact_with_new_project_request");
     return known(role.previousOffer || lead?.deskSection);
   }
+  // A generic request for company information is not an instruction to carry out work.
+  if(!role.previousBuyer && !hasActiveSalesConversationContext(lead) && !deskNonSales &&
+    /(?:^|\s)what do you do$/.test(role.current) &&
+    !/\b(?:my|our|quote|house|unit|flat|home|hdb|condo|landed|install|renovate|need|want)\b/.test(role.current))
+    return clarify("insufficient_intent_evidence");
   if (role.buyer) return result("genuine_new_renovation_lead",0.98,"sender_requests_work","client");
   if (deskNonSales) return known(lead?.deskSection);
   if (!role.previousBuyer && !hasActiveSalesConversationContext(lead) && /^(?:https?:\/\/\S+|www\.\S+)(?:\s+(?:https?:\/\/\S+|www\.\S+))*$/i.test(content.currentText.trim()))

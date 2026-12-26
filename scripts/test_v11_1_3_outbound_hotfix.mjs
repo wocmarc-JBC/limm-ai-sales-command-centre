@@ -21,13 +21,13 @@ assert.ok(packageJson.scripts.verify.includes("test:v11.1.3") || packageJson.scr
 
 assert.ok(controlRepo.startsWith('import "server-only";'));
 assert.ok(controlRepo.includes("getSupabaseAdminClient"));
-assert.ok(controlRepo.includes('select("id,bot_paused,bot_paused_at,bot_paused_by,bot_pause_reason,needs_marcus")'));
+assert.ok(controlRepo.includes('select("id,bot_paused,bot_paused_at,bot_paused_by,bot_pause_reason,needs_marcus,desk_section,desk_section_manual_override,conversation_intent,conversation_route,lead_eligible,intent_manual_override,intent_reason_codes,is_spam,deleted_at,archived_at")'));
 assert.equal(controlRepo.includes("getSupabaseServerClient"), false, "Webhook control state must not depend on a browser/user session.");
 assert.equal(controlRepo.includes('.select("*")'), false, "Trusted webhook read must remain minimal-column.");
 assert.equal(/\.insert\(|\.update\(|\.delete\(/.test(controlRepo), false, "Trusted webhook control reader must remain read-only.");
 
 assert.equal(autoReply.includes("getLeadById"), false, "Live webhook must not use the user-scoped lead reader.");
-assert.equal((autoReply.match(/getWhatsAppLeadControlState\(lead\.id\)/g) ?? []).length, 2, "Burst and final send guards must both use the trusted reader.");
+assert.equal((autoReply.match(/getWhatsAppLeadControlState\(lead\.id\)/g) ?? []).length, 6, "Every initial, burst, handoff, reclassification, reservation and final send guard must use the trusted reader.");
 assert.ok(autoReply.includes('terminalOutcome: "unexpected_no_send"'));
 assert.ok(autoReply.includes('terminalOutcome: "intentional_no_send"'));
 assert.ok(autoReply.includes('terminalOutcome: "outbound_sent"'));
