@@ -100,7 +100,7 @@ try {
   for (const table of requiredTables) await checkTable(table, [table === "settings" ? "key" : "id"]);
   // Validate the service-only company scope and JSON selectors used by the permission flow.
   await checkTable("leads", ["company_id","companies!inner(slug)","whatsapp_followup_consents(lead_id,company_id,category,status,source,consented_at,updated_at)"]);
-  await checkTable("lead_messages", ["direction","ask:metadata->>followupConsentPrompt"]);
+  await checkTable("lead_messages", ["direction","ask:metadata->>followupConsentPrompt","capture:metadata->>consentCaptureVersion"]);
   await checkRpc("whatsapp_conversation_concurrency_schema_ready");
   await checkRpc("world_class_operations_schema_ready");
   await checkRpc("client_file_resumable_backup_schema_ready");
