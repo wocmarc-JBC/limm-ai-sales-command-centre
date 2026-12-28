@@ -59,7 +59,7 @@ const { parseWhatsAppInbound: parse } = require("@/lib/whatsapp-parser");
 const policy = require("@/lib/whatsapp-followup-consent");
 const repo = require("@/lib/data/whatsapp-consent-repository");
 const { CONSENT_VERSION, ASK_EN, ASK_ZH, preferenceTurn, isWithdrawal } = policy;
-assert.deepEqual(policy.consentChecks(),{passed:10,total:10});
+assert.deepEqual(policy.consentChecks(),{passed:16,total:16});
 const t = Date.now()-60000;
 const iso = ms=>new Date(t+ms).toISOString();
 const buyer={id:"client",phone:"",division:"LIMM Works",status:"New Enquiry",source:"WhatsApp",
@@ -106,6 +106,31 @@ check("yes",null,{},prompt,[item("Is 3pm OK?",5000,{direction:"outbound"})]);
 check("yes","AWAITING_DELIVERY",{}, {...prompt,whatsappStatus:"accepted"});
 check("yes","OPTED_IN",{metadata:{messageType:"text",quotedProviderMessageId:prompt.providerMessageId}}, {...prompt,whatsappStatus:"accepted"});
 check("可以","OPTED_IN",{}, {...prompt,body:"谢谢，团队会查看您的资料。\n\n"+ASK_ZH});
+// Mixed-purpose reply. Only the separate, explicit command grants permission.
+assert.match(policy.UPDATES_EN,/LIMM Works.*WhatsApp.*enquiry.*quote.*YES UPDATES.*STOP/);
+assert.match(policy.UPDATES_ZH,/LIMM Works.*WhatsApp.*同意跟进.*STOP/);
+const early={...prompt,body:"Do you have a floor plan?\n\n"+policy.UPDATES_EN};
+const mobile={messageType:"text",businessPhoneNumberId:"synthetic"};
+for(const word of ["YES UPDATES","yes updates!","Yes   Updates.","同意跟进"]) check(word,"OPTED_IN",{},early);
+check("同意跟进","OPTED_IN",{}, {...early,body:"有平面图吗？\n\n"+policy.UPDATES_ZH});
+for(const word of ["yes","yes please","can","可以","同意","OK","No","不可以","No thanks","YES UPDATES?","YES UPDATES only by email","I said YES UPDATES","同意跟进吗","STOP work","yes to a meeting"]) check(word,null,{},early);
+for(const word of ["STOP","no updates","no more updates please","不要跟进"]) check(word,"OPTED_OUT",{},early);
+for(const patch of [{providerTimestamp:null},{providerTimestamp:iso(-1)},{providerMessageId:""},{whatsappStatus:"failed"},{leadId:"wrong"},
+  ...[{messageType:"text"},{...mobile,forwarded:true},{...mobile,quotedProviderMessageId:"wrong"},{...mobile,messageType:"button"},
+      {...mobile,followupChoice:"yes"},{...mobile,businessPhoneNumberId:"different"}].map(metadata=>({metadata}))])
+  check("YES UPDATES",null,patch,early);
+for(const patch of [{whatsappStatus:"failed"},{safeToSend:false},{body:"Reply YES UPDATES"},
+  ...[{aiGeneratedReply:false},{businessPhoneNumberId:""},{followupConsentPrompt:"limm-enquiry-20261225.2"}].map(m=>({metadata:{...early.metadata,...m}}))])
+  check("YES UPDATES",null,{}, {...early,...patch});
+check("YES UPDATES","AWAITING_DELIVERY",{}, {...early,whatsappStatus:"sent"});
+check("YES UPDATES","OPTED_IN",{metadata:{...mobile,quotedProviderMessageId:early.providerMessageId}}, {...early,whatsappStatus:"sent"});
+check("YES UPDATES","OPTED_IN",{},early,[item("Yes",3000),item("My plan is on the way",5000)]);
+for(const intervening of [item("STOP",5000),item("Contact me later",5000),item("Another question?",5000,{direction:"outbound"})])
+  check("YES UPDATES",null,{},early,[intervening]);
+for(const version of ["limm-enquiry-20261225.1","limm-enquiry-20261225.2"])
+  check("Yes","OPTED_IN",{}, {...prompt,metadata:{...prompt.metadata,followupConsentPrompt:version}});
+const stale=item("YES UPDATES",86400001);
+assert.equal(preferenceTurn(stale,[early,stale]),null);
 const [quoted]=parse({entry:[{changes:[{value:{messages:[{id:"x",from:"123",type:"text",text:{body:"Yes"},context:{id:"earlier"}}]}}]}]});
 assert.equal(quoted.quotedProviderMessageId,"earlier");
 const inquiry="I need a quote for my condo kitchen";
@@ -266,6 +291,8 @@ async function transport(url,options) {
   }
   if(table==="lead_messages") {
     assert.equal(q.get("lead_id"),"eq.client");assert.equal(q.get("company_id"),"eq.tenant");
+    if(memory.mode==="old-cohort")return respond([{direction:"inbound",capture:"limm-enquiry-20261225.2"}]);
+    if(memory.mode==="intake")return respond([{direction:"inbound",capture:CONSENT_VERSION}]);
     if(memory.mode==="old-prompt")return respond([{direction:"outbound",ask:CONSENT_VERSION}]);
     if(memory.mode==="old-stop")return respond([{direction:"inbound",body:"don't message me"}]);
     if(memory.mode==="incomplete")return respond(Array(251).fill({direction:"inbound",body:"ordinary"}));
@@ -299,6 +326,13 @@ for(const failure of ["unavailable","old-prompt","old-stop","incomplete"]) {
 }
 memory.mode="";
 assert(await repo.canAskFollowup(buyer,[]));
+const freshLead=[item(inquiry,0,{metadata:{...mobile,consentCaptureVersion:CONSENT_VERSION}})];
+memory.mode="old-cohort";
+assert(!await repo.canAskFollowup(buyer,freshLead));
+memory.mode="intake";
+assert(await repo.canAskFollowup(buyer,freshLead));
+assert(!await repo.canAskFollowup({...buyer,leadEligible:false},freshLead));
+memory.mode="";
 for(const failure of ["save-fail","mismatch"]){
   memory.mode=failure;
   await assert.rejects(()=>repo.recordPreference(yesTurn,[yesTurn,prompt]),/consent_save/);

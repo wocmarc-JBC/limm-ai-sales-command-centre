@@ -201,6 +201,8 @@ if (probe) {
     t.row.body,
     /which wall|wall removal|structural|which areas/i,
   );
+  assert(t.row.body.endsWith(policy.UPDATES_EN));
+  assert.equal(t.row.metadata.followupConsentPrompt, policy.CONSENT_VERSION);
   assert.equal(t.row.metadata.model, provider.AUTHOR);
   assert.equal(t.row.metadata.reviewerModel, provider.REVIEWER);
   assert.equal(t.row.metadata.aiReview.unsafe, false);
@@ -233,7 +235,10 @@ provider.model.check = async () => {
 };
 const first = inbound(ask);
 const t = await run(first, 1);
-assert.equal(t.row.body, answer);
+assert.equal(t.row.body, answer + "\n\n" + policy.UPDATES_EN);
+assert.equal(t.row.metadata.followupConsentPrompt, policy.CONSENT_VERSION);
+assert.equal(consent.mockPreference(t.lead.id), undefined);
+assert.equal(t.row.metadata.businessPhoneNumberId, "synthetic");
 assert.equal(t.row.metadata.reviewerModel, provider.REVIEWER);
 assert.equal(
   t.row.metadata.plannerVersion,
@@ -269,7 +274,7 @@ proposal = {
   permission: true,
 };
 const q = await run(inbound(quote), 1);
-assert(q.row.body.endsWith(policy.ASK_EN));
+assert(q.row.body.endsWith(policy.UPDATES_EN));
 verifyStaff(q.lead);
 assert.equal(q.row.metadata.followupConsentPrompt, policy.CONSENT_VERSION);
 assert.equal(consent.mockPreference(q.lead.id), undefined);
@@ -282,11 +287,33 @@ inrow.createdAt = inrow.providerTimestamp = new Date(
   Date.now() - 5000,
 ).toISOString();
 await run(inbound("Yes please", q.lead.phone), 0);
+assert.equal(consent.mockPreference(q.lead.id), undefined);
+const optin = inbound("YES UPDATES", q.lead.phone);
+await run(optin, 0);
+await run(optin, 0);
+assert.equal(JSON.parse(consent.mockPreference(q.lead.id)?.evidence).promptId, q.row.id);
 assert.equal(consent.mockPreference(q.lead.id)?.status, "OPTED_IN");
 await run(inbound("STOP", q.lead.phone), 0);
 assert.equal(consent.mockPreference(q.lead.id)?.status, "OPTED_OUT");
+// Delivery comes in after an answer about HIP and a separate opt-in.
+t.row.whatsappStatus = "accepted";
+t.row.createdAt = new Date(Date.now() - 4000).toISOString();
+const start = store.leadMessages.find(m => m.providerMessageId === first.providerMessageId);
+start.createdAt = start.providerTimestamp = new Date(Date.now() - 6000).toISOString();
+store.leadMessages.unshift({...start, id:"hip-date", providerMessageId:"hip-date",
+  body:"HIP starts in July", createdAt:new Date(Date.now() - 2000).toISOString()});
+const choice = inbound("YES UPDATES", t.lead.phone);
+assert.equal((await run(choice, 0)).r.reason, "followup_preference_only");
+assert.equal(consent.mockPreference(t.lead.id), undefined);
+t.row.whatsappStatus = "read";
+await consent.reconcilePreference(t.row);
+await consent.reconcilePreference(t.row);
+assert.equal(consent.mockPreference(t.lead.id)?.status, "OPTED_IN");
+assert.equal(JSON.parse(consent.mockPreference(t.lead.id).evidence).question, policy.UPDATES_EN);
+assert.equal(await consent.canAskFollowup(t.lead, []), false);
 for (const bad of [
   "Your work costs $5400.",
+  "Reply YES UPDATES to get started.",
   "Which wall is to be hacked?",
   "We have received your floor plan.",
   "What type of property is it?",
@@ -356,6 +383,15 @@ proposal = {
 const promoted = await run(upgrade, 1);
 assert.equal(promoted.lead.deskSection, "client");
 assert(promoted.lead.leadEligible);
+assert(promoted.row.body.endsWith(policy.UPDATES_EN));
+assert.equal(promoted.row.metadata.followupConsentPrompt,policy.CONSENT_VERSION);
+assert.equal(consent.mockPreference(promoted.lead.id),undefined);
+assert.equal((await run(inbound("YES UPDATES"),0)).r.reason,"followup_preference_only");
+proposal=basic;
+const decline = await run(inbound(ask),1);
+assert(decline.row.body.endsWith(policy.UPDATES_EN));
+await run(inbound("NO UPDATES",decline.lead.phone),0);
+assert.equal(consent.mockPreference(decline.lead.id)?.status,"OPTED_OUT");
 // Reproduce the document-first regression through the entire inbound handler.
 {
   const files = require("@/lib/whatsapp-media-storage"),

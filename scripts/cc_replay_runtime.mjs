@@ -57,6 +57,7 @@ export const {
   classifyWhatsAppHandoffTier,
 } = require("@/lib/whatsapp-handoff-tier");
 export const {
+  CONSENT_VERSION,
   isWithdrawal,
   isDeferred,
 } = require("@/lib/whatsapp-followup-consent");

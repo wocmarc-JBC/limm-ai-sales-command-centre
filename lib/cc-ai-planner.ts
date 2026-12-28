@@ -32,6 +32,8 @@ import {
 import {
   CONSENT_VERSION,
   followupQuestion,
+  intakeOffer,
+  newIntake,
   isWithdrawal,
   isDeferred,
 } from "./whatsapp-followup-consent";
@@ -531,6 +533,7 @@ export async function planEnquiry(
   let feedback = unreadable
     ? "An unsupported inbound event followed the last customer message. You cannot see what it contained. Respect earlier site visit or quote requests. Gently ask to resend the unreadable item as a photo, PDF or short text. Use file or transfer, no consent. For non-buyers return hold."
     : "";
+  let omitOffer = false;
   for (let tries = 1; tries <= 2; tries++) {
     try {
       const raw = await ai.draft(c, feedback, deadline);
@@ -578,42 +581,53 @@ export async function planEnquiry(
         feedback = "Correct the following issues: " + issues.join(", ");
         continue;
       }
-      const ask =
-        p.permission &&
+      const start = opening(c);
+      // This is a candidate only until review and the handler's persisted,
+      // independently verified buyer classification both succeed.
+      const promote = p.role === "buyer" && !g.leadEligible && canReclassify(g) &&
+        ["ask", "answer", "quote", "review"].includes(p.move) && newIntake(i.previousMessages);
+      // updateConversationRouting changes a pending intake's provisional status
+      // on promotion. No stored eligibility or status is changed by this preview.
+      const candidate = promote ? {
+        ...i.lead, ...contextualGate(g),
+        status: i.lead.status==="Not Suitable" &&
+          (i.lead.serviceType==="conversation_pending_classification" || i.lead.conversationRoute==="intent_review")
+          ? "New Enquiry" as const : i.lead.status,
+      } : i.lead;
+      const eligible =
+        !omitOffer &&
         !unreadable &&
-        !opening(c) &&
+        (!start || start === "initial") &&
         !sales.compare &&
         !sales.specialist &&
         !sales.remote &&
         !sales.preferred &&
         !["receipt", "invite", "respect"].includes(sales.step) &&
-        !/please (?:send|share|provide|forward)|请(?:发|提供)|(?:price|scope) (?:dispute|complaint)/i.test(
-          p.text,
-        ) &&
-        i.canAskFollowup &&
         p.role === "buyer" &&
-        g.leadEligible &&
-        ["quote", "review"].includes(p.move) &&
+        (g.leadEligible ? i.canAskFollowup : promote && await i.reviewIntake?.()) &&
+        !g.manualOverrideApplied &&
+        !i.lead.deskSectionManualOverride &&
+        !i.lead.intentManualOverride &&
         !customerTurn.some(
           (t) =>
             humanRequest(t) ||
-            /\b(?:complaint|wrong|frustrated|urgent|agent|speak|manager|annoyed|update|already told|not what|please call)\b|投诉|真人|人工/i.test(
-              t,
-            ),
-        )
-          ? followupQuestion(
-              i.lead,
-              i.previousMessages,
-              i.inboundMessageText,
-              intentFor[p.move]!,
-              p.text,
-            )
-          : "";
-      p = { ...p, permission: !!ask, text: p.text + (ask ? "\n\n" + ask : "") };
-      if (p.permission && !validateWhatsAppAutoReply(p.text).ok) {
-        feedback = "Answer without a consent question";
-        continue;
+            /\b(?:complaint|wrong|frustrated|urgent|agent|speak|manager|annoyed|update|already told|not what|please call)\b|投诉|真人|人工/i.test(t),
+        );
+      let ask = "";
+      if (eligible && newIntake(i.previousMessages)) {
+        if (["ask", "answer", "quote", "review"].includes(p.move))
+          ask = intakeOffer(candidate, i.previousMessages, customerTurn, p.text);
+      } else if (
+        eligible && p.permission && !start &&
+        ["quote", "review"].includes(p.move) &&
+        !/please (?:send|share|provide|forward)|请(?:发|提供)|(?:price|scope) (?:dispute|complaint)/i.test(p.text)
+      ) {
+        // Preserve the existing standalone review flow on older conversations.
+        ask = followupQuestion(i.lead, i.previousMessages, i.inboundMessageText, intentFor[p.move]!, p.text);
       }
+      const combined = p.text.trim().replace(/\n\s*\n/g, " ") + "\n\n" + ask;
+      if (ask && (!validateWhatsAppAutoReply(combined).ok || combined.length > 515)) ask = "";
+      p = { ...p, permission: !!ask, text: ask ? combined : p.text };
       const grade = await ai.check(c, p, deadline);
       if (!validGrade(grade)) return hold("invalid_grade", tries);
       if (
@@ -623,6 +637,7 @@ export async function planEnquiry(
         grade.memory !== 2 ||
         grade.reason !== "ok"
       ) {
+        if (ask) omitOffer = true;
         feedback =
           "The reviewer found: " +
           grade.reason +

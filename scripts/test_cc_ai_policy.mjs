@@ -104,6 +104,52 @@ const p = {
   text: "Will the living room be occupied during the painting?",
   permission: false,
 };
+const consent = require("@/lib/whatsapp-followup-consent");
+const intake = (body, k=0) => {
+  const m=synthetic(body,k);
+  Object.assign(m.metadata,{consentCaptureVersion:consent.CONSENT_VERSION,businessPhoneNumberId:"synthetic"});
+  return m;
+};
+const checked = async (input, draft=p, expected="") => {
+  const reviewed = [];
+  const {decision:d}=await planEnquiry(input,{
+    draft: async()=>draft, check: async(_,plan)=>{reviewed.push(plan.text);return grade;}
+  });
+  assert(d.shouldReply, JSON.stringify([input.inboundMessageText,d.blackBoxTrace.aiHoldReason]));
+  assert.equal(d.replyText,draft.text+(expected?"\n\n"+expected:""));
+  assert.deepEqual(reviewed,[d.replyText]);
+  assert.equal(d.blackBoxTrace.followupConsentPrompt,expected?consent.CONSENT_VERSION:undefined);
+  assert((d.replyText.match(/[?？]/g)||[]).length<=1 && d.replyText.length<=515 && d.replyText.split(/\n\n/).length<=2);
+};
+const fresh=()=>request([intake(text)]);
+await checked(fresh(),p,consent.UPDATES_EN);
+await checked(request([intake("Hi"),synthetic("How can I help?",1,"outbound"),intake(text,2)]),p,consent.UPDATES_EN);
+await checked(request([intake("我要装修我的公寓厨房。")]),{...p,text:"您有厨房的平面图吗？"},consent.UPDATES_ZH);
+await checked(request([intake("Hi, I'd like to start an initial project review.")]),
+  {...p,move:"review",text:"Could you share a floor plan or photo? We can check the layout and flag what needs a site check."},consent.UPDATES_EN);
+await checked({...fresh(),canAskFollowup:false});
+await checked(request([synthetic("Hi"),intake(text,1)]));
+const previous=synthetic("An earlier reply. "+consent.UPDATES_EN,1,"outbound");
+previous.metadata.followupConsentPrompt=consent.CONSENT_VERSION;
+await checked(request([intake("Hi"),previous,intake(text,2)]));
+for(const patch of [{isTest:true},{archivedAt:"2026-01-01"},{projectId:"existing"},{botPaused:true}]){
+  const x=fresh();Object.assign(x.lead,patch);
+  const {decision}=await planEnquiry(x);
+  assert(!decision.shouldReply && !decision.blackBoxTrace.followupConsentPrompt);
+  assert.equal(decision.blackBoxTrace.aiHoldReason,"ineligible_turn");
+}
+for(const patch of [{deskSectionManualOverride:true},{intentManualOverride:"sales_lead"}]){
+  const x=fresh();Object.assign(x.lead,patch);await checked(x);
+}
+const rejected=[];
+const veto=await planEnquiry(fresh(),{draft:async()=>p,check:async(_,plan)=>{
+  rejected.push(plan.text);
+  return plan.permission?{...grade,restraint:0,reason:"unnecessary"}:grade;
+}});
+assert.equal(veto.decision.replyText,p.text);
+assert.equal(rejected.length,2);
+assert(!veto.decision.blackBoxTrace.followupConsentPrompt);
+console.log("PASS reviewed intake, Chinese, initial project review, combined question, cohort, holds, duplicate and veto");
 let mode = "ok";
 const captured = [];
 globalThis.fetch = async (url, o) => {

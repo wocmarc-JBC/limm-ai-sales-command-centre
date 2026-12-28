@@ -6,8 +6,8 @@ import { planEnquiry, canReclassify, contextualGate, inferredBuyer } from "@/lib
 import { planReplyOrNoReply } from "@/lib/whatsapp-intent-gate";
 import { humanRequest } from "@/lib/cc-ai-contract";
 import { flagEnquiryForStaff } from "@/lib/data/cc-staff-review";
-import { canAskFollowup, recordPreference, reconcilePreference } from "@/lib/data/whatsapp-consent-repository";
-import { CONSENT_VERSION, preferenceTurn, availableInHistory, consentAskingEnabled, isDeferred } from "@/lib/whatsapp-followup-consent";
+import { canAskFollowup, canReviewIntake, recordPreference, reconcilePreference } from "@/lib/data/whatsapp-consent-repository";
+import { CONSENT_VERSION, isUpdatesKeyword, preferenceTurn, availableInHistory, consentAskingEnabled, isDeferred } from "@/lib/whatsapp-followup-consent";
 
 import {
   getWhatsAppSendPayloadSummary,
@@ -421,7 +421,8 @@ export async function handleWhatsAppInboundMessage(
     providerMessageId,leadId:id,status:"auto_reply_disabled",reason:"followup_preference_only",
     reply:"",terminalOutcome:"intentional_no_send",externalSendAttempted:false
   });
-  if (await recordPreference(savedInboundMessage,recentMessages)) return preferenceOnly(lead.id);
+  if (await recordPreference(savedInboundMessage,recentMessages) ||
+      (message.type==="text" && isUpdatesKeyword(inboundBody))) return preferenceOnly(lead.id);
 
   if (isDeferred(inboundBody)) {
     await auditWhatsApp({action:"whatsapp_followup_deferred",leadId:lead.id,
@@ -872,7 +873,10 @@ export async function handleWhatsAppInboundMessage(
     if (planningInput.canAskFollowup) planningInput.canAskFollowup=await canAskFollowup(lead,replyPlanningMessages);
     logWhatsApp("cc_planning_started",{version:ai.version,ready:ai.ready});
     const visualEvidence=await liveVisual(planningInput);
-    const planned=await planEnquiry({...planningInput,visualEvidence});
+    const planned=await planEnquiry({...planningInput,visualEvidence,
+      reviewIntake: !rateLimitWarning && canReclassify(intentGate)
+        ? ()=>canReviewIntake(lead,replyPlanningMessages) : undefined
+    });
     const latestVisual=visualEvidence.find(f=>f.providerId===replyTriggerProviderMessageId);
     Object.assign(planned.decision.blackBoxTrace,{
       attachmentChecks:visualEvidence.length, latestVisualKind:latestVisual?.kind||"none",

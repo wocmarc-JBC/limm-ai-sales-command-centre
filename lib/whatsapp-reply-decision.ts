@@ -69,6 +69,7 @@ export interface WhatsAppReplyDecisionInput {
   previousMessages: LeadMessage[];
   autoReplyEnabled: boolean;
   canAskFollowup?: boolean;
+  reviewIntake?: () => Promise<boolean>;
   openAiEnabled: boolean;
   calendarEventId?: string | null;
   rateLimitExceeded?: boolean;

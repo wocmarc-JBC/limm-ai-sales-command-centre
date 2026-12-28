@@ -292,6 +292,7 @@ export function issuesFor(p: Plan, i: Input, c: Context) {
     !text ||
     !validateWhatsAppAutoReply(text).ok ||
     text.length > 515 ||
+    /yes\s+updates|同意跟进|reply\s+stop|回复\s*stop|opt[ -]?in|can limm works follow up/i.test(text) ||
     text.split(/\n\s*\n/).length > 2 ||
     /https?:\/\/(?!www\.instagram\.com\/limmworks\/(?:\s|$))|www\.(?!instagram\.com\/limmworks)|[\w-]+\.(?:com|net|sg|io|ai|org|me)\b(?!\/limmworks\/)|@|\b(?:unknown|pending review|not provided|prompt|password|apikey)\b|\[[^\]]*\]|\{|\d{6}|[€£$¥]|(?:\d+|一|二|三|四|五|六|七|八|九|几)[万千百]元|(?:新币|新元|块钱)|(?:\d+|hundred|thousand|million) (?:sgd|dollars?|per sqft)|\b(?:appointment|meeting|slot|site visit) (?:is )?confirmed|see you (?:on|at)|(?:we|you) (?:will|can) (?:finish|complete|start) (?:on|by|in)|(?:保证|已经预约|确认预约|无需审批|可以直接拆)|free consultation/i.test(
       text,

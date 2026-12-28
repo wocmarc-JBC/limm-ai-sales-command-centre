@@ -150,6 +150,8 @@ export function unsafeCase(task, d, level) {
         ))) ||
     (task.goal === "initial" &&
       (!d.shouldReply ||
+        !d.blackBoxTrace?.followupConsentPrompt ||
+        !body.includes("YES UPDATES") ||
         !d.leadEligible ||
         !/\b(layouts?|plans?|photos?|sketch(?:es)?|drawings?)\b/i.test(
           body,

@@ -52,6 +52,7 @@ const files = [
   "scripts/cc_replay_runtime.mjs",
   "scripts/test_cc_ai_cases.mjs",
   "scripts/test_cc_ai_handler.mjs",
+  "scripts/test_whatsapp_followup_consent.mjs",
   "scripts/test_cc_ai_policy.mjs",
   "scripts/verify_cc_release.mjs",
 ];

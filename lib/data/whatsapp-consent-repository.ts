@@ -1,7 +1,7 @@
 import "server-only";
 import type { Lead, LeadMessage } from "@/lib/types";
 import {
-  availableInHistory, consentAskingEnabled, enquiryClient, isWithdrawal, preferenceTurn, prompted
+  CONSENT_VERSION, availableInHistory, consentAskingEnabled, enquiryClient, isWithdrawal, newIntake, preferenceTurn, prompted
 } from "@/lib/whatsapp-followup-consent";
 import { getDataMode } from "./data-source";
 import { getSupabaseAdminClient } from "./supabase-admin";
@@ -48,17 +48,34 @@ async function context(id: string) {
   return {admin,company:String(data.company_id),current,buyer};
 }
 
-export async function canAskFollowup(lead: Lead, recent: LeadMessage[]) {
-  if (!consentAskingEnabled() || !enquiryClient(lead) || lead.botPaused || !availableInHistory(recent)) return false;
+export function canAskFollowup(lead: Lead, recent: LeadMessage[]) {
+  return checkAvailability(lead,recent,"send");
+}
+
+// Review can consider a proposed reclassification. It cannot authorize a send.
+// The handler must persist that classification and run canAskFollowup again.
+export function canReviewIntake(lead: Lead, recent: LeadMessage[]) {
+  return checkAvailability(lead,recent,"review");
+}
+
+async function checkAvailability(lead: Lead, recent: LeadMessage[], stage: "review" | "send") {
+  if (!consentAskingEnabled() || lead.botPaused || lead.intentManualOverride || lead.deskSectionManualOverride ||
+      !availableInHistory(recent)) return false;
+  if (stage==="send" ? !enquiryClient(lead) : lead.conversationIntent!=="unclear_intent" || !newIntake(recent)) return false;
   try {
     const {admin,company,current,buyer}=await context(lead.id);
-    if (current || !buyer) return false;
-    if (!admin) return availableInHistory(getMockStore().leadMessages.filter(m=>m.leadId===lead.id));
+    if (current || (stage==="send" && !buyer)) return false;
+    const intake = newIntake(recent);
+    if (!admin) {
+      const rows=getMockStore().leadMessages.filter(m=>m.leadId===lead.id);
+      return availableInHistory(rows) && (!intake || newIntake(rows));
+    }
     // Include older unanswered prompts and pre-release STOPs beyond planner memory.
-    const {data,error}=await admin.from("lead_messages").select("direction,body,ask:metadata->>followupConsentPrompt")
+    const {data,error}=await admin.from("lead_messages").select("direction,body,ask:metadata->>followupConsentPrompt,capture:metadata->>consentCaptureVersion")
       .eq("company_id",company).eq("lead_id",lead.id).eq("channel","whatsapp").limit(251);
     if (error || !data) throw new Error("consent_history_unavailable");
-    return data.length<251 && !data.some(m=>m.direction==="outbound" ? !!m.ask : isWithdrawal(String(m.body??"")));
+    return (!intake || data.some(m=>m.direction==="inbound")) && data.length<251 && !data.some(m=>m.direction==="outbound" ? !!m.ask :
+      isWithdrawal(String(m.body??"")) || (intake && m.direction==="inbound" && m.capture!==CONSENT_VERSION));
   } catch {
     // Registry outages must not prevent answering the actual project question.
     console.error("whatsapp_consent_ask_suppressed",{reason:"state_unverified"});
@@ -130,7 +147,12 @@ export async function reconcilePreference(message: LeadMessage) {
     await recordPreference(message,recent);
     return;
   }
-  const next=recent.filter(m=>m.channel==="whatsapp" && Date.parse(m.createdAt)>Date.parse(message.createdAt))
-    .sort((a,b)=>Date.parse(a.createdAt)-Date.parse(b.createdAt))[0];
-  if (next && preferenceTurn(next,recent)?.prompt?.id===message.id) await recordPreference(next,recent);
+  const replies=recent.filter(m=>m.channel==="whatsapp" && m.direction==="inbound" && Date.parse(m.createdAt)>Date.parse(message.createdAt))
+    .sort((a,b)=>Date.parse(a.createdAt)-Date.parse(b.createdAt));
+  for (const next of replies) {
+    if (preferenceTurn(next,recent)?.prompt?.id===message.id) {
+      await recordPreference(next,recent);
+      break;
+    }
+  }
 }

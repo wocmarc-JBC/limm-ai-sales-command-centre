@@ -161,7 +161,7 @@ export function ApprovedTemplateFollowupPanel({ leadId }: { leadId: string }) {
                 <> Saved automatically from WhatsApp{status.consent.consentedAt ?
                   " on " + new Date(status.consent.consentedAt).toLocaleString("en-SG", { timeZone:"Asia/Singapore" }) + " SGT" : ""}.</>
               )}
-              {" "}CC asks once when a renovation enquiry is ready for review. This permission covers the enquiry and quote only.
+              {" "}CC offers updates once in the first suitable reply to a new renovation enquiry. YES UPDATES or 同意跟进 opts in for that enquiry and quote only. A plain yes to a project question gives no permission. STOP withdraws permission.
               Only enter a manual change with fresh, explicit evidence. Always respect STOP.
             </p>
             <p className="text-sm text-command-muted">
