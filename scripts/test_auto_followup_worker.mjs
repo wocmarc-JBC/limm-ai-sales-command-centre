@@ -189,3 +189,34 @@ for(const field of ["registryFault","tenantFault"]){
   reset({[field]:true});await assert.rejects(()=>run());assert.equal(db.sent.length,0);
 }
 console.log("PASS scheduled worker",checks,"cases plus authorization, concurrent runs, uncertain provider and storage outcomes, zero network calls");
+
+// Carry the actual preference recorder's evidence through to the worker.
+const reg=require("@/lib/data/whatsapp-consent-repository");
+const {getMockStore}=require("@/lib/data/mock-store");
+const {CONSENT_VERSION,UPDATES_EN,UPDATES_ZH}=require("@/lib/whatsapp-followup-consent");
+const store=getMockStore(),leadId=uid(1);
+store.leads.unshift({id:leadId,deskSection:"client",status:"New Enquiry",leadEligible:true,conversationRoute:"sales_lead",conversationIntent:"genuine_new_renovation_lead",phone:"6500000001"});
+for(const [offer,word] of [[UPDATES_EN,"YES UPDATES"],[UPDATES_ZH,"同意跟进"]]){
+  reset();
+  delete store.settings["enquiry-consent:"+leadId];
+  const prompt={leadId,channel:"whatsapp",direction:"outbound",id:uid(450),body:"Do you have the floor plan?\n\n"+offer,createdAt:ago(38),providerMessageId:"wamid.offer",safeToSend:true,whatsappStatus:"read",metadata:{followupConsentPrompt:CONSENT_VERSION,aiGeneratedReply:true,businessPhoneNumberId:"10000001"}};
+  const answer={leadId,channel:"whatsapp",direction:"inbound",id:uid(501),body:word,createdAt:ago(36),providerTimestamp:ago(36),providerMessageId:"wamid.test",whatsappStatus:"received",metadata:{businessPhoneNumberId:"10000001",messageType:"text"}};
+  const vague={...answer,body:"Yes",id:uid(460),createdAt:ago(37),providerTimestamp:ago(37),providerMessageId:"wamid.project"};
+  assert.equal(await reg.recordPreference(vague,[prompt,vague]),false);
+  assert.equal(reg.mockPreference(leadId),undefined);
+  assert(await reg.recordPreference(answer,[answer,vague,prompt]));
+  const pref=reg.mockPreference(leadId);
+  assert.equal(pref.status,"OPTED_IN");
+  db.consent={...pref,company_id:scope};
+  db.inbound={body:word};
+  assert.equal((await run()).providerAccepted,1);
+  assert.equal(db.sent[0].template.name,CHOICE_TEMPLATE);
+  const stop={...answer,id:uid(530),body:"STOP",providerMessageId:"wamid.stop",createdAt:ago(34),providerTimestamp:ago(34)};
+  assert(await reg.recordPreference(stop,[stop,answer,vague,prompt]));
+  const out=reg.mockPreference(leadId);
+  assert.equal(out.status,"OPTED_OUT");
+  reset({consent:{...out,company_id:scope}});
+  assert.equal((await run()).providerAccepted,0);
+  assert.equal(db.sent.length,0);
+}
+console.log("PASS both languages: ordinary project answer, verified keyword, actual preference record, eligible timed template, STOP, no further send");

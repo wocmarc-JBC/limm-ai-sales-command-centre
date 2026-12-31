@@ -286,11 +286,22 @@ const inrow = store.leadMessages.find(
 inrow.createdAt = inrow.providerTimestamp = new Date(
   Date.now() - 5000,
 ).toISOString();
-await run(inbound("Yes please", q.lead.phone), 0);
+const projectAnswer = inbound("Yes please", q.lead.phone);
+await run(projectAnswer, 0);
 assert.equal(consent.mockPreference(q.lead.id), undefined);
+// Fix the synthetic chronology instead of relying on time between two
+// in-memory operations. Equal timestamps must never prove permission.
+const earlier = store.leadMessages.find(m=>m.providerMessageId===projectAnswer.providerMessageId);
+earlier.createdAt = earlier.providerTimestamp = new Date(
+  Date.parse(q.row.createdAt) + 1000,
+).toISOString();
 const optin = inbound("YES UPDATES", q.lead.phone);
 await run(optin, 0);
 await run(optin, 0);
+const explicit = store.leadMessages.find(m=>m.providerMessageId===optin.providerMessageId);
+const tied = {...earlier,createdAt:explicit.createdAt,providerTimestamp:explicit.providerTimestamp};
+assert.equal(policy.preferenceTurn(explicit,[explicit,tied,q.row]),null);
+assert.equal(policy.preferenceTurn(explicit,[explicit,earlier,q.row])?.status,"OPTED_IN");
 assert.equal(JSON.parse(consent.mockPreference(q.lead.id)?.evidence).promptId, q.row.id);
 assert.equal(consent.mockPreference(q.lead.id)?.status, "OPTED_IN");
 await run(inbound("STOP", q.lead.phone), 0);
