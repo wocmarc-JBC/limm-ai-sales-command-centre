@@ -22,6 +22,14 @@ To stop asking, set the server-side switch `WHATSAPP_FOLLOWUP_CONSENT_ENABLED=fa
 
 ## Template choices
 
+### Automatic follow-up release
+
+The existing single planner and merged lead context still control replies. Keep one primary sales move, answer direct questions and file status first, preserve the landed A&A and budget rules above, and never expose placeholders. The scheduler uses the approved copy only. It adds no composer and changes no webhook, payload, price guide, calendar, transcription, authentication or database schema. Only the dedicated production switch changes. Keep the human-feel and conversation replays, and test the actual scheduler with synthetic consent, delivery and withdrawal events before release.
+
+At 09:15 Singapore time, the existing job checks LIMM Works marketing opt-ins for active buyers whose latest verified WhatsApp inbound is 25–71 hours old. It respects holds, blocks, withdrawals, deferrals and a seven-day template cooldown. It reserves at most five attempts per run and checks the latest permission and Meta approval again. Acceptance remains pending delivery confirmation. Never retry an uncertain attempt. No catch-up or manual dispatch is part of deployment.
+
+Run node scripts/test_whatsapp_auto_template_followup.mjs and the related template suites. Run node scripts/verify_auto_followup_readiness.mjs on the production build before activation. Add --enabled for the build with automatic sends enabled. The preflight verifies the configured LIMM project, scheduler, schema and live Meta template without any customer sends. Set WHATSAPP_TEMPLATE_FOLLOWUPS_AUTO_ENABLED to true only on the production application. To disable it, set it to false and redeploy the application and pinned gateway. For immediate rollback, restore both previous deployments with the switch off, verify the production health flags, and preserve all consent and attempt records.
+
 Keep the approved plain message available while the optional three-button variant is under review. Select the new variant only when Meta approves the expected language, category, copy and ordered quick replies. The previewed template must match the one sent. A “Yes, please” template response continues the enquiry and never grants new permission. “Contact me later” is visible in the conversation and holds template sends until the customer next messages. “No longer interested” records a withdrawal.
 
 Run `node scripts/test_followup_choices.mjs` to check template selection, delivery payloads and button interpretation with no network.

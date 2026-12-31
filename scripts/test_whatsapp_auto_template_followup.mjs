@@ -31,3 +31,4 @@ for (const [name, valid] of checks) {
   console.log("PASS " + name);
 }
 console.log("WhatsApp auto-template safety tests: " + checks.length + " PASS");
+await import("./test_auto_followup_worker.mjs");
