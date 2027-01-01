@@ -24,11 +24,13 @@ function assertNotIncludes(source, phrase, label) {
 
 const inboxPage = read("app/inbox/page.tsx");
 const inboxClient = read("components/inbox/MultiChatInbox.tsx");
+const inboxContext = read("components/inbox/InboxLeadContextPanel.tsx");
 const sendApi = read("app/api/inbox/send/route.ts");
 const detailApi = read("app/api/inbox/conversations/[leadId]/route.ts");
 const summariesApi = read("app/api/inbox/conversations/route.ts");
 
-assertIncludes(inboxPage, "WhatsApp Inbox", "/inbox page route");
+assertIncludes(inboxPage, "inboxLaneLabel(lane)", "/inbox page route");
+assertIncludes(read("lib/inbox-lanes.ts"), "WhatsApp Sales Inbox", "inbox lane heading");
 for (const phrase of ["formatQueueSyncLabel", "Server snapshot · newest activity first", "Live · synced", "Reconnecting · queue remains usable"]) {
   assertIncludes(inboxClient, phrase, "truthful queue health header");
 }
@@ -70,7 +72,7 @@ assert(!sendApi.includes("redirect("), "JSON inbox send API must not redirect.")
 assert(!sendApi.includes("revalidatePath"), "JSON inbox send API must not revalidate the whole route.");
 
 for (const phrase of [
-  "listLeads({ includeTest: showTestDemoRecords, includeNonSales: true })",
+  "listInboxLeadCandidates({ limit: 200, includeTest: showTestDemoRecords })",
   "listLatestLeadMessagesForInbox(leadIds, 3)",
   "listLeadMessagesPage(selectedLead.id, 30)",
   "hasWhatsAppContactOrMessages",
@@ -95,7 +97,7 @@ for (const phrase of [
   "NEXT_REDIRECT",
   "metadataMetaMessageId",
   "message.whatsappStatus === \"accepted\" || message.providerMessageId || metadataMetaMessageId",
-  "looksLikeSameOutboundAttempt",
+  "reconcileInboxMessages",
   "Retry in composer"
 ]) {
   assertIncludes(inboxClient, phrase, "duplicate/false failure display guard");
@@ -108,7 +110,7 @@ for (const phrase of [
   "Technical Audit",
   "WhatsApp Delivery Details"
 ]) {
-  assertIncludes(inboxClient, phrase, "collapsed technical panels");
+  assertIncludes(inboxContext, phrase, "collapsed technical panels");
 }
 assert(!inboxClient.includes("<details open"), "technical panels must not render open by default.");
 
@@ -163,7 +165,7 @@ for (const phrase of [
   "Book Appointment",
   "Move to Quotation Review"
 ]) {
-  assertIncludes(inboxClient, phrase, "daily queue status/action coverage");
+  assertIncludes(inboxClient + inboxContext, phrase, "daily queue status/action coverage");
 }
 
 assert(!/WHATSAPP_ACCESS_TOKEN|WHATSAPP_PHONE_NUMBER_ID/.test(inboxClient), "client inbox must not reference WhatsApp server credentials.");

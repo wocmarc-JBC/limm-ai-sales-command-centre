@@ -81,7 +81,7 @@ for (const phrase of [
   "filter === \"Failed send\") return chat.primaryStatus === \"Failed send\"",
   "summary.primaryStatus === \"Failed send\" || summary.primaryStatus === \"Waiting for Marcus\"",
   "primaryStatus: \"Waiting for client\"",
-  "primaryStatus: result.ok ? \"Waiting for client\" : \"Failed send\""
+  "primaryStatus: accepted ? \"Waiting for client\" : \"Failed send\""
 ]) {
   assertIncludes(inboxClient, phrase, "client queue status logic");
 }

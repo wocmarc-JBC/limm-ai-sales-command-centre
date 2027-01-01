@@ -2,7 +2,7 @@ import type { Lead } from "@/lib/types";
 import type { NormalizedInboundContent } from "@/lib/whatsapp-intent-gate";
 
 export type SenderDesk = "supplier" | "job_subcon" | "review" | "client";
-export const SENDER_ROLE_VERSION = "sender-role-2026-12-25.1";
+export const SENDER_ROLE_VERSION = "sender-role-2027-01-01.1";
 
 function words(input: string) {
   return input.normalize("NFKC").toLowerCase()
@@ -45,7 +45,19 @@ const pitchingBusiness = [
   /\b(?:our rates|our packages|our marketing services|helping our clients)\b.{0,130}\b(?:seo|traffic|agency|agencies|campaigns|website|rankings)\b/
 ];
 export const employment = /\b(?:i (?:want|would like|wish|need) to work (?:in )?(?:your company|your country|this country|singapore)|(?:i |im |i am )?(?:looking for|seeking|want|need|applying for) (?:to )?(?:(?:any kind of |any type of |any )(?:[a-z]+ ){0,2}|(?:a |an )?(?:full time |part time |construction |metal |carpenter |carpentry |tiler |tiling |welding |driver |helper |general worker )?)job(?! done| quoted| completed| installed| for my| for our)(?: opening| vacancy)?)\b/;
+export function isBusinessListingSolicitation(value: string) {
+  const text = words(value);
+  const offer = /\b(?:we(?:re| are)? (?:offer(?:ing)?|provid(?:e|ing))|our (?:platform|directory|marketplace|listing)|we can (?:list|feature|promote|connect)|claim|set up|create|register|join|sign up|invite|listing fee|unlock (?:enquiries|leads))\b/.test(text);
+  const service = /\b(?:free listing|business listing|directory listing|portfolio profile|business profile|business panel|listing fee|lead generation|homeowner (?:enquiries|leads|contacts)|unlock (?:enquiries|leads)|featured listing|list your (?:company|business|studio)|advertis(?:e|ing) your (?:company|business|studio))\b/.test(text);
+  const audience = /\b(?:your (?:(?:interior design|design|renovation) )?(?:business|company|studio|listing|profile|portfolio|team)|limm works|studios|contractors|designers|routed to you|for you|listing fee|unlock (?:enquiries|leads))\b/.test(text);
+  // Do not intercept a homeowner actually requesting work for their own home.
+  const buyer = /\b(?:my|our) (?:own )?(?:home|house|flat|condo|hdb|kitchen|bathroom|renovation|property)\b|\b(?:i|we) (?:need|want|plan|would like|are looking) to (?:renovate|hack|build|redo)\b/.test(text);
+  return offer && service && audience && !buyer;
+}
+
+
 const sellerRole = (s: string): SenderDesk | null => {
+  if (isBusinessListingSolicitation(s)) return "supplier";
   if ((employment.test(s) && !requestsWork.test(s) && !ownSite.test(s)) || /\b(?:we|i) (?:provide|offer|do) (?:floor |wall |floor and wall )tiling\b/.test(s) || tradeOffer.test(s) || offersLabour.test(s) || lookingForCrew.test(s)) return "job_subcon";
   if (pitchingProducts.some(r => r.test(s)) || pitchingBusiness.some(r => r.test(s))) return "supplier";
   if (materialsOffer.test(s) && !needSupplier.test(s)) return "supplier";

@@ -1,4 +1,4 @@
-import { employment, senderEvidence, SENDER_ROLE_VERSION, type SenderDesk } from "@/lib/whatsapp-sender-role";
+import { employment, senderEvidence, isBusinessListingSolicitation, SENDER_ROLE_VERSION, type SenderDesk } from "@/lib/whatsapp-sender-role";
 import { applicantReply, applicantSignal, isSubmission } from "./whatsapp-applicant";
 import type { Lead, LeadMessage } from "@/lib/types";
 
@@ -396,6 +396,13 @@ function classifyDeterministically(input: {
     return result("existing_client_project_message",0.98,"existing_project_record","client");
   if (!protectedRole && application!=="exclude" && role.jobContext && !role.buyer && /\b(?:i|im|my)\b.{0,60}\b(?:work|job|experience|vacancy|employ|join|resume|application)\b/.test(role.current))
     return result("recruitment_job_enquiry",0.98,"applicant_followup","job_subcon");
+  if (isBusinessListingSolicitation(content.currentText)) {
+    if (manual === "genuine_new_renovation_lead")
+      return {intent:manual,confidence:1,reasonCodes:["manual_intent_override"],deskSection:"client",manualOverrideApplied:true};
+    if (lead?.deskSectionManualOverride && lead.deskSection === "client")
+      return {intent:"genuine_new_renovation_lead",confidence:1,reasonCodes:["manual_desk_override"],deskSection:"client",manualOverrideApplied:true};
+    return result("vendor_supplier_solicitation",0.99,"business_listing_solicitation","supplier");
+  }
   if (role.offer && role.buyer) return clarify("mixed_buyer_and_seller_signals");
   if (role.offer && role.offer === role.previousOffer) return known(role.offer);
   if (role.offer) return result("vendor_supplier_solicitation",0.99,
