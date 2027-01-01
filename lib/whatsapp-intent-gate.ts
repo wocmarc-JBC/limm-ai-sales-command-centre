@@ -1,7 +1,7 @@
 import type { Lead, LeadMessage } from "@/lib/types";
 
 export const WHATSAPP_INTENT_GATE_VERSION = "v10.2.0";
-export const WHATSAPP_INTENT_GATE_RULE_VERSION = "v10_2_0_intent_gate_rules_1";
+export const WHATSAPP_INTENT_GATE_RULE_VERSION = "v10_2_0_intent_gate_rules_2";
 export const WHATSAPP_INTENT_CONTEXT_MESSAGE_LIMIT = 10;
 
 export type ConversationIntent =
@@ -236,6 +236,19 @@ function hasPartnershipSignal(text: string) {
   return /\b(?:partnership|collaborat(?:e|ion)|work together|referral partnership|cross promotion|cross-promotion|strategic partner|business proposal|affiliate|influencer collaboration|joint venture)\b/.test(text);
 }
 
+// An offer to list LIMM's business or sell it incoming enquiries is a B2B
+// solicitation, even when it mentions renovations, appointments or quotes.
+// Require both the offer and business-facing directory/lead-generation context.
+export function isBusinessListingSolicitation(value: string) {
+  const text = normalize(value);
+  const offer = /\b(?:we (?:are |re )?(?:offer(?:ing)?|provid(?:e|ing))|our (?:platform|directory|marketplace|listing)|we can (?:list|feature|promote|connect)|claim|set up|create|register|join|sign up|invite|listing fee|unlock (?:enquiries|leads))\b/.test(text);
+  const service = /\b(?:free listing|business listing|directory listing|portfolio profile|business profile|business panel|listing fee|lead generation|homeowner (?:enquiries|leads|contacts)|unlock (?:enquiries|leads)|featured listing|list your (?:company|business|studio)|advertis(?:e|ing) your (?:company|business|studio))\b/.test(text);
+  const audience = /\b(?:your (?:(?:interior design|design|renovation) )?(?:business|company|studio|listing|profile|portfolio|team)|limm works|studios|contractors|designers|routed to you|for you|listing fee|unlock (?:enquiries|leads))\b/.test(text);
+  // Do not intercept a homeowner actually requesting work for their own home.
+  const buyer = /\b(?:my|our) (?:own )?(?:home|house|flat|condo|hdb|kitchen|bathroom|renovation|property)\b|\b(?:i|we) (?:need|want|plan|would like|are looking) to (?:renovate|hack|build|redo)\b/.test(text);
+  return offer && service && audience && !buyer;
+}
+
 function hasVendorSignal(text: string) {
   const offeringLanguage = /\b(?:i am|i'm|im|we are|we're|from|represent)\b.{0,45}\b(?:provide|offer|specialise|specialize|supplier|services?)\b|\b(?:we provide|we offer|our services?|our pricing|our rates?|our packages?|supplier of|would like to introduce|hope to hear from you)\b/.test(text);
   const vendorService = /\b(?:photograph(?:y|er)|videograph(?:y|er)|drone|content creation|digital marketing|seo services?|social media services?|printing services?|signage supplier|material supplier|tile supplier|sanitary supplier|lighting supplier|furniture supplier|software services?|web design services?|lead generation services?|cleaning services?|courier services?|interior design services?|renovation services?|carpentry services?|contractor|subcontractor|electrician|plumbing services?)\b/.test(text);
@@ -377,6 +390,12 @@ function classifyDeterministically(input: {
   if (hasPartnershipSignal(text)) {
     return { intent: "partnership_collaboration_outreach", confidence: 0.96, reasonCodes: ["partnership_or_collaboration_language"], manualOverrideApplied: false };
   }
+  if (!existingClient && isBusinessListingSolicitation(text)) {
+    if (hasOptOutSignal(text)) {
+      return { intent: "wrong_number_or_general_chat", confidence: 0.97, reasonCodes: ["explicit_contact_opt_out"], manualOverrideApplied: false };
+    }
+    return { intent: "vendor_supplier_solicitation", confidence: 0.98, reasonCodes: ["business_listing_or_lead_generation_offer"], manualOverrideApplied: false };
+  }
   if (hasVendorSignal(text)) {
     return { intent: "vendor_supplier_solicitation", confidence: 0.98, reasonCodes: ["sender_offers_business_service", "vendor_sales_collateral"], manualOverrideApplied: false };
   }
@@ -390,6 +409,10 @@ function classifyDeterministically(input: {
       reasonCodes: [hasOptOutSignal(text) ? "explicit_contact_opt_out" : "explicit_wrong_number_or_general_chat"],
       manualOverrideApplied: false
     };
+  }
+  if (priorIntent && isBusinessListingSolicitation(input.content.recentInboundText) &&
+      !hasExplicitNewProjectSignal(text) && !/\b(?:my|our) (?:own )?(?:home|house|flat|condo|hdb|kitchen|bathroom|renovation|property)\b/.test(text)) {
+    return { intent: "existing_vendor_or_business_contact", confidence: 0.95, reasonCodes: ["persisted_business_listing_context"], manualOverrideApplied: false };
   }
   if (priorIntent && !hasStrongRenovationSignal(text, messageType)) {
     return { intent: "existing_vendor_or_business_contact", confidence: 0.95, reasonCodes: ["persisted_non_sales_business_context"], manualOverrideApplied: false };

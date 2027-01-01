@@ -56,7 +56,7 @@ for (const phrase of [
 
 for (const phrase of [
   "event.preventDefault()",
-  "if (!body || isSending || !serviceWindowOpen) return",
+  "if (!body || isSending || !serviceWindowOpen || unresolvedRepeat) return",
   "body: JSON.stringify({ leadId, body, clientTempId })",
   "ok: Boolean(data?.ok)",
   "providerMessageId: typeof data?.providerMessageId === \"string\"",
@@ -101,7 +101,7 @@ for (const phrase of [
   "isNextRedirectOnly",
   "messageClientTempId(message)",
   "providerMessageId: result.providerMessageId || message.providerMessageId",
-  "clientSendFailed: !result.ok && !providerAccepted"
+  "clientSendFailed: !result.ok && !providerAccepted && !uncertain"
 ]) {
   assertIncludes(inboxClient, phrase, "optimistic reconciliation and redirect failure guard");
 }

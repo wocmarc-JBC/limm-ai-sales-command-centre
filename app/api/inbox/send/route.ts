@@ -201,8 +201,43 @@ export async function POST(request: Request) {
   try {
     await recordOperationalEvent({ traceId, leadId, eventName: "whatsapp_manual_send", stage: "provider_send", status: "started", metadata: { bodyLength: payloadSummary.bodyLength } }).catch(() => false);
     sent = await adapter.sendReply(lead.phone, body);
+    if (!sent.providerMessageId) throw new Error("WhatsApp provider response had no message ID.");
   } catch (error) {
     const reason = safeWhatsAppError(error);
+    // A transport failure or non-definitive server response cannot establish
+    // whether Meta accepted the request. Keep it pending and never invite a retry.
+    const definiteRejection = error instanceof WhatsAppCloudApiSendError &&
+      error.status >= 400 && error.status < 500 && error.status !== 408;
+    const preSendFailure = error instanceof Error &&
+      /^(WhatsApp credentials are not configured|WhatsApp recipient is empty|WhatsApp text body is empty)/.test(error.message);
+    if (!definiteRejection && !preSendFailure) {
+      await observeVerifiedCompletion(completionReceipt, {
+        independentlyObserved: false,
+        postconditionMatched: false,
+        observedEvidence: { providerAccepted: null, deliveryWebhookObserved: false, confirmationPending: true }
+      }).catch(() => null);
+      const saved = await saveLeadMessage({
+        leadId, direction: "outbound", body, safeToSend: false, whatsappStatus: "",
+        metadata: {
+          manualReply: true, manualTakeover: true, clientTempId, inboxJsonApiSend: true,
+          awaitingSendConfirmation: true, completionReceiptId: completionReceipt.receiptId,
+          completionStatus: "pending", expectedPostcondition: completionReceipt.expectedPostcondition
+        }
+      }).catch(() => null);
+      await pauseBotForLead(leadId, "Manual WhatsApp reply awaiting provider confirmation; bot paused for human takeover.", actor).catch(() => null);
+      await createAuditLog({
+        actorName: actor, actorEmail, actorId,
+        action: "whatsapp_manual_reply_confirmation_pending", entityType: "lead", entityId: leadId,
+        summary: "Manual WhatsApp send outcome is unknown; review provider evidence before retrying.",
+        metadata: { clientTempIdPresent: Boolean(clientTempId), persisted: Boolean(saved), noTokenLogged: true }
+      }).catch(() => null);
+      await recordOperationalEvent({ traceId, leadId, eventName: "whatsapp_manual_send", stage: "provider_send", status: "degraded", durationMs: performance.now() - startedAt, errorCode: "provider_confirmation_pending" }).catch(() => false);
+      return NextResponse.json({
+        ok: false, errorCode: "provider_confirmation_pending", errorMessage: "Awaiting WhatsApp confirmation. Verify the original attempt before resending.",
+        leadId, messageId: saved?.id, whatsappStatus: "", completionStatus: "pending",
+        completionReceiptId: completionReceipt.receiptId, createdAt: saved?.createdAt, clientTempId
+      }, { status: 202, headers: responseHeaders });
+    }
     await observeVerifiedCompletion(completionReceipt, {
       independentlyObserved: true,
       postconditionMatched: false,
