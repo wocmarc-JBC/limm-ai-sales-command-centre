@@ -120,6 +120,8 @@ globalThis.fetch = async (url, opts) => {
   assert.equal(packet.to, "operator@example.test");
   assert(!opts.body.includes("PRIVATE"));
   assert.match(packet.text, /inbox\?lead=local/);
+  assert.doesNotMatch(packet.subject, /^URGENT/);
+  assert.doesNotMatch(packet.text, /conversation now/);
   return Response.json(payload, { status });
 };
 const action = () =>
@@ -170,3 +172,17 @@ assert.equal(saved.status, "disabled");
 console.log(
   "PASS complete operator email path including failed writes, read-back, cooling down, privacy and holds",
 );
+
+// A real vendor-style listing must not reserve or trigger an operator email,
+// even when a stale AI transfer trace says quotation / appointment.
+const priorCalls = calls;
+const promo = await processWhatsAppHandoffEmail({
+  lead: { id:"local", botPaused:true }, phone:"PRIVATE", traceId:"PRIVATE",
+  latestMessage:"We offer LIMM Works a free listing, homeowner enquiries and a business profile. Claim your studio profile.", recentMessages:[],
+  decision:{ blackBoxTrace:{urgentTransfer:true}, intent:"quotation_request", shouldReply:false, conversationIntent:"genuine_new_renovation_lead" }, botReply:""
+});
+assert.equal(promo.triggered,false);
+assert.equal(promo.sent,false);
+assert.equal(promo.botContinues,false);
+assert.equal(calls,priorCalls);
+console.log("PASS promotional handoff skips reservation/email and retains manual pause");

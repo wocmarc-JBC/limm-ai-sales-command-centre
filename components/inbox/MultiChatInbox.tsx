@@ -26,6 +26,7 @@ import { InboxMobileActions } from "@/components/inbox/InboxMobileActions";
 import { sortInboxLatestFirst } from "@/lib/inbox-conversation-order";
 import { getInboxQueueState, type InboxPrimaryStatus } from "@/lib/inbox-queue";
 import { collapseHistoricalDuplicateAiMessages, inboxMessageBodyText, inboxMessagePreview } from "@/lib/inbox-message-display";
+import { isAwaitingSendConfirmation, isUncertainSendResult, isUnresolvedRepeat, reconcileInboxMessages, SEND_CONFIRMATION_NOTICE } from "@/lib/inbox-send-reconciliation";
 import type { Lead, LeadMessage, LeadMessageAttachment } from "@/lib/types";
 import { isSilentCaptureMessage, silentCaptureSummary } from "@/lib/whatsapp-silent-capture";
 import {
@@ -341,12 +342,13 @@ function messageStatus(message: LeadMessage) {
   if (message.direction === "internal") return "Internal";
   if (message.direction === "inbound") return "Received";
   const metadataMetaMessageId = metadataString(message, "metaMessageId") || metadataString(message, "providerMessageId");
+  if (isAwaitingSendConfirmation(message)) return "Awaiting confirmation";
   if (metadataBoolean(message, "sending")) return "Sending";
-  if (metadataBoolean(message, "clientSendFailed")) return "Failed";
   if (message.providerMessageId && message.whatsappStatus === "failed" && isNextRedirectOnly(message.metadata?.error)) return "Provider Accepted";
   if (message.whatsappStatus === "failed") return "Failed";
   if (["sent", "delivered", "read"].includes(message.whatsappStatus || "")) return humanize(message.whatsappStatus || "");
   if (message.whatsappStatus === "accepted" || message.providerMessageId || metadataMetaMessageId) return "Provider Accepted";
+  if (metadataBoolean(message, "clientSendFailed")) return "Failed";
   if (message.direction === "outbound") return "Pending";
   return humanize(message.whatsappStatus || "Received");
 }
@@ -354,7 +356,7 @@ function messageStatus(message: LeadMessage) {
 function statusTone(message: LeadMessage) {
   const status = messageStatus(message);
   if (status === "Failed") return "border-command-red/45 bg-command-red/10 text-command-red";
-  if (["Sending", "Pending", "Provider Accepted"].includes(status)) return "border-command-amber/45 bg-command-amber/10 text-command-amber";
+  if (["Sending", "Pending", "Provider Accepted", "Awaiting confirmation"].includes(status)) return "border-command-amber/45 bg-command-amber/10 text-command-amber";
   if (message.direction === "internal") return "border-command-line bg-command-bg/60 text-command-muted";
   if (message.direction === "inbound") return "border-command-cyan/35 bg-command-cyan/10 text-command-cyan";
   return "border-command-green/45 bg-command-green/10 text-command-green";
@@ -472,44 +474,8 @@ function sortMessages(messages: LeadMessage[]) {
   return [...messages].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
-function normalizedOutboundBody(message: LeadMessage) {
-  return message.body.trim().replace(/\s+/g, " ").toLowerCase();
-}
-
-function looksLikeSameOutboundAttempt(a: LeadMessage, b: LeadMessage) {
-  if (a.direction !== "outbound" || b.direction !== "outbound") return false;
-  const body = normalizedOutboundBody(a);
-  if (!body || body !== normalizedOutboundBody(b)) return false;
-  const aTime = new Date(a.createdAt).getTime();
-  const bTime = new Date(b.createdAt).getTime();
-  return !Number.isNaN(aTime) && !Number.isNaN(bTime) && Math.abs(aTime - bTime) <= 120000;
-}
-
 function mergeTimelineMessages(messages: LeadMessage[]) {
-  const seen = new Set<string>();
-  const merged: LeadMessage[] = [];
-  for (const message of sortMessages(messages)) {
-    if (isLegacyRedirectFailure(message)) continue;
-    if (messageStatus(message) === "Failed" && merged.some((item) => messageStatus(item) === "Sent" && looksLikeSameOutboundAttempt(item, message))) {
-      continue;
-    }
-    if (messageStatus(message) === "Sent") {
-      for (let index = merged.length - 1; index >= 0; index -= 1) {
-        if (messageStatus(merged[index]) === "Failed" && looksLikeSameOutboundAttempt(merged[index], message)) {
-          merged.splice(index, 1);
-        }
-      }
-    }
-    const keys = [
-      `id:${message.id}`,
-      message.providerMessageId ? `provider:${message.providerMessageId}` : "",
-      messageClientTempId(message) ? `client:${messageClientTempId(message)}` : ""
-    ].filter(Boolean);
-    if (keys.some((key) => seen.has(key))) continue;
-    keys.forEach((key) => seen.add(key));
-    merged.push(message);
-  }
-  return merged;
+  return reconcileInboxMessages(messages.filter((message) => !isLegacyRedirectFailure(message)));
 }
 
 function randomClientTempId() {
@@ -815,6 +781,11 @@ const MessageBubble = memo(function MessageBubble({
             Historical duplicate ×{collapsedDuplicateCount}. Identical AI sends are collapsed here; raw Meta IDs remain in Delivery Details.
           </div>
         ) : null}
+        {isAwaitingSendConfirmation(message) ? (
+          <p className="mt-2 text-xs text-command-amber" role="status">
+            {SEND_CONFIRMATION_NOTICE}
+          </p>
+        ) : null}
         {showFailure ? (
           <div className="mt-3 rounded-lg border border-command-red/40 bg-command-red/10 p-2 text-xs leading-5 text-command-red">
             <p>WhatsApp send failed: {error || "Check Technical Audit for details."}</p>
@@ -840,6 +811,7 @@ function ReplyComposer({
   draftSeed,
   sendingState,
   sendError,
+  unresolvedMessages,
   onDraftSeedConsumed,
   onSendStarted,
   onSendFinished,
@@ -851,6 +823,7 @@ function ReplyComposer({
   draftSeed?: { id: string; text: string };
   sendingState?: SendState;
   sendError?: string;
+  unresolvedMessages: LeadMessage[];
   onDraftSeedConsumed?: (leadId: string, seedId: string) => void;
   onSendStarted: (leadId: string, clientTempId: string) => void;
   onSendFinished: (leadId: string, clientTempId: string) => void;
@@ -872,7 +845,8 @@ function ReplyComposer({
     ? computeWhatsAppServiceWindow(conversation.serviceWindow.providerOpenedAt, clock)
     : conversation.serviceWindow;
   const serviceWindowOpen = serviceWindow.canSendFreeform;
-  const canSend = reply.trim().length > 0 && !isSending && serviceWindowOpen;
+  const unresolvedRepeat = isUnresolvedRepeat(unresolvedMessages, reply);
+  const canSend = reply.trim().length > 0 && !isSending && serviceWindowOpen && !unresolvedRepeat;
   const salesDraftingEnabled = conversation.context.intentClassified && conversation.context.leadEligible;
 
   useEffect(() => {
@@ -896,7 +870,7 @@ function ReplyComposer({
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const body = reply.trim();
-    if (!body || isSending || !serviceWindowOpen) return;
+    if (!body || isSending || !serviceWindowOpen || unresolvedRepeat) return;
 
     const clientTempId = randomClientTempId();
     const optimistic: LeadMessage = {
@@ -936,7 +910,7 @@ function ReplyComposer({
       if (settled) return;
       settled = true;
       onSendSettled(leadId, clientTempId, result);
-      if (restoreDraft) setReply(body);
+      if (restoreDraft && !isUncertainSendResult(result) && !result.providerMessageId && result.whatsappStatus !== "accepted") setReply(body);
     };
     timeoutId = window.setTimeout(() => {
       controller.abort();
@@ -946,7 +920,7 @@ function ReplyComposer({
         clientTempId,
         body,
         errorCode: "send_timeout",
-        errorMessage: "WhatsApp send timed out after 15 seconds. Please check the conversation before retrying."
+        errorMessage: SEND_CONFIRMATION_NOTICE
       }, true);
       finishOnce();
     }, SEND_TIMEOUT_MS);
@@ -973,7 +947,7 @@ function ReplyComposer({
         whatsappStatus: ["accepted", "sent", "failed"].includes(data?.whatsappStatus) ? data.whatsappStatus : undefined,
         createdAt: typeof data?.createdAt === "string" ? data.createdAt : undefined,
         body: typeof data?.body === "string" ? data.body : body,
-        errorCode: typeof data?.errorCode === "string" ? data.errorCode : undefined,
+        errorCode: typeof data?.errorCode === "string" ? data.errorCode : !data?.ok ? "response_unconfirmed" : undefined,
         errorMessage: typeof data?.errorMessage === "string" ? data.errorMessage : undefined
       };
       settleOnce(result, !result.ok);
@@ -985,9 +959,7 @@ function ReplyComposer({
         clientTempId,
         body,
         errorCode: timedOut ? "send_timeout" : "network_error",
-        errorMessage: timedOut
-          ? "WhatsApp send timed out after 15 seconds. Please check the conversation before retrying."
-          : error instanceof Error ? error.message : "Network error while sending WhatsApp reply."
+        errorMessage: SEND_CONFIRMATION_NOTICE
       }, true);
     } finally {
       finishOnce();
@@ -1123,7 +1095,7 @@ function ReplyComposer({
           <button
             type="submit"
             disabled={!canSend}
-            title={!serviceWindowOpen ? "Meta's 24-hour free-form reply window is not open." : !reply.trim() ? "Type a WhatsApp reply before sending." : isSending ? "Sending WhatsApp reply now." : "Send WhatsApp reply"}
+            title={!serviceWindowOpen ? "Meta's 24-hour free-form reply window is not open." : !reply.trim() ? "Type a WhatsApp reply before sending." : isSending ? "Sending WhatsApp reply now." : unresolvedRepeat ? SEND_CONFIRMATION_NOTICE : "Send WhatsApp reply"}
             className="inline-flex min-h-[52px] min-w-[76px] items-center justify-center gap-1.5 rounded-2xl border border-command-gold bg-command-gold px-3 py-2 text-sm font-semibold text-black transition hover:bg-command-goldHover disabled:cursor-not-allowed disabled:border-command-line disabled:bg-command-panel disabled:text-command-subtle sm:min-h-[54px] sm:min-w-[82px] sm:px-4"
           >
             {isSending ? "Sending…" : (
@@ -1443,6 +1415,20 @@ export function MultiChatInbox({
     ...(activeConversation?.messages ?? []),
     ...(activeConversation ? optimisticReplies[activeConversation.lead.id] ?? [] : [])
   ]), [activeConversation, olderMessages, optimisticReplies]);
+  const awaitingConfirmation = activeMessages.some(isAwaitingSendConfirmation);
+  useEffect(() => {
+    if (!activeLeadId || !awaitingConfirmation) return;
+    // Full snapshot also finds an earlier send saved after newer inbound messages.
+    let inFlight = false;
+    const reconcile = () => {
+      if (inFlight) return;
+      inFlight = true;
+      void loadConversation(activeLeadId, { background: true }).catch(() => undefined).finally(() => { inFlight = false; });
+    };
+    void reconcile();
+    const timer = window.setInterval(reconcile, 5000);
+    return () => window.clearInterval(timer);
+  }, [activeLeadId, awaitingConfirmation, loadConversation]);
   const activeMessagesChronological = useMemo(
     () => sortMessages(collapseHistoricalDuplicateAiMessages(activeMessages)),
     [activeMessages]
@@ -2013,8 +1999,11 @@ export function MultiChatInbox({
   const handleSendSettled = useCallback((leadId: string, clientTempId: string, result: SendResult) => {
     const serviceWindowBlocked = result.errorCode === "whatsapp_service_window_closed"
       || result.errorCode === "whatsapp_service_window_unknown";
+    const uncertain = isUncertainSendResult(result);
+    const providerAccepted = result.whatsappStatus !== "failed" && (result.whatsappStatus === "accepted" || Boolean(result.providerMessageId));
+    const accepted = result.ok || providerAccepted;
     trackOperatorEvent({
-      eventName: result.ok ? "reply_sent" : serviceWindowBlocked ? "reply_blocked_service_window" : "reply_failed",
+      eventName: result.ok ? "reply_sent" : serviceWindowBlocked ? "reply_blocked_service_window" : uncertain ? "reply_confirmation_pending" : "reply_failed",
       leadId,
       metadata: { result: result.ok ? "sent" : result.errorCode || "failed" }
     });
@@ -2025,21 +2014,21 @@ export function MultiChatInbox({
           [leadId]: (current[leadId] ?? []).filter((message) => messageClientTempId(message) !== clientTempId)
         };
       }
-      const updated = (current[leadId] ?? []).map((message) => {
+      const updated = (current[leadId] ?? []).map((message): LeadMessage => {
         if (messageClientTempId(message) !== clientTempId) return message;
-        const providerAccepted = result.whatsappStatus === "accepted" || Boolean(result.providerMessageId);
         return {
           ...message,
           id: result.messageId || message.id,
           providerMessageId: result.providerMessageId || message.providerMessageId,
-          whatsappStatus: result.whatsappStatus || (result.ok ? "accepted" : "failed"),
-          safeToSend: result.ok || providerAccepted,
+          whatsappStatus: result.whatsappStatus || (result.ok ? "accepted" : uncertain ? "" : "failed"),
+          safeToSend: accepted,
           createdAt: result.createdAt || message.createdAt,
           metadata: {
             ...message.metadata,
             sending: false,
             optimistic: false,
-            clientSendFailed: !result.ok && !providerAccepted,
+            awaitingSendConfirmation: uncertain,
+            clientSendFailed: !result.ok && !providerAccepted && !uncertain,
             clientPersistenceWarning: !result.ok && providerAccepted,
             error: result.ok ? "" : result.errorMessage || "WhatsApp send failed.",
             serverMessageId: result.messageId || "",
@@ -2057,7 +2046,11 @@ export function MultiChatInbox({
       void loadConversation(leadId, { background: true });
       return;
     }
-    if (result.ok) {
+    if (uncertain) {
+      void loadConversation(leadId, { background: true }).catch(() => undefined);
+      return;
+    }
+    if (accepted) {
       setConversationMap((current) => {
         const conversation = current[leadId];
         if (!conversation) return current;
@@ -2087,7 +2080,7 @@ export function MultiChatInbox({
       });
     }
     setErrorByLeadId((current) => {
-      if (result.ok) {
+      if (accepted) {
         if (!current[leadId]) return current;
         const next = { ...current };
         delete next[leadId];
@@ -2101,11 +2094,11 @@ export function MultiChatInbox({
     patchSummary(leadId, {
       lastMessagePreview: result.body || "",
       lastActivityAt: result.createdAt || new Date().toISOString(),
-      primaryStatus: result.ok ? "Waiting for client" : "Failed send",
+      primaryStatus: accepted ? "Waiting for client" : "Failed send",
       unreadCount: 0,
-      failedSend: !result.ok,
-      waitingForClient: result.ok,
-      waitingForMarcus: !result.ok,
+      failedSend: !accepted,
+      waitingForClient: accepted,
+      waitingForMarcus: !accepted,
       closedOrDone: false,
       botPaused: true
     });
@@ -2652,6 +2645,7 @@ export function MultiChatInbox({
               draftSeed={draftSeeds[activeConversation.lead.id]}
               sendingState={sendingByLeadId[activeConversation.lead.id]}
               sendError={errorByLeadId[activeConversation.lead.id]}
+              unresolvedMessages={activeMessages}
               onDraftSeedConsumed={consumeDraftSeed}
               onSendStarted={handleSendStarted}
               onSendFinished={handleSendFinished}

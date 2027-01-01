@@ -6,6 +6,8 @@ import type { WhatsAppReplyDecision } from "@/lib/whatsapp-reply-decision";
 import { getSupabaseAdminClient } from "@/lib/data/supabase-admin";
 import {
   classifyWhatsAppHandoffTier,
+  isUrgentHandoff,
+  subjectFor,
   type WhatsAppHandoffTier,
   type WhatsAppHandoffTierDecision,
 } from "@/lib/whatsapp-handoff-tier";
@@ -30,29 +32,6 @@ export function getHandoffEmailRuntime() {
   return operatorMailConfig();
 }
 
-function subjectFor(tier: WhatsAppHandoffTier, reasons: string[]) {
-  if (tier === "pause_and_escalate") {
-    if (reasons.some((reason) => /existing client/i.test(reason)))
-      return "URGENT LIMM Client Issue - Bot Paused";
-    if (reasons.some((reason) => /legal|payment dispute/i.test(reason)))
-      return "URGENT LIMM Dispute - Marcus Review Required";
-    if (reasons.some((reason) => /safety|damage/i.test(reason)))
-      return "URGENT LIMM Safety Issue - Marcus Review Required";
-    if (reasons.some((reason) => /human request/i.test(reason)))
-      return "URGENT LIMM Chat - Client Requested Human";
-    return "URGENT LIMM Chat - Bot Pause and Marcus Review";
-  }
-  if (reasons.some((reason) => /appointment/i.test(reason)))
-    return "LIMM Qualified Lead - Appointment Interest";
-  if (
-    reasons.some((reason) => /floor plan|site photo|project file/i.test(reason))
-  )
-    return "LIMM Qualified Lead - Project Files Received";
-  if (reasons.some((reason) => /quotation|proposal/i.test(reason)))
-    return "LIMM Qualified Lead - Quotation Interest";
-  return "LIMM Qualified Lead - Marcus Notification";
-}
-
 function botStatus(input: {
   tier: WhatsAppHandoffTier;
   replyPlanned: boolean;
@@ -72,9 +51,9 @@ function buildEmailBody(input: {
   tierDecision: WhatsAppHandoffTierDecision;
 }) {
   return [
-    input.tierDecision.pauseRequired
+    isUrgentHandoff(input.tierDecision.tier, input.tierDecision.reasons)
       ? "Please review this WhatsApp conversation now."
-      : "A WhatsApp enquiry is ready for review.",
+      : "A WhatsApp conversation is ready for review.",
     botStatus({
       tier: input.tierDecision.tier,
       replyPlanned: input.decision.shouldReply,
@@ -223,7 +202,7 @@ export async function processWhatsAppHandoffEmail(input: {
       tier: tierDecision.tier,
       pauseAfterReply: false,
       pauseApplied: false,
-      botContinues: true,
+      botContinues: tierDecision.botContinues,
       trace: traceFor({
         runtimeMaskedTo: runtime.maskedTo,
         tierDecision,

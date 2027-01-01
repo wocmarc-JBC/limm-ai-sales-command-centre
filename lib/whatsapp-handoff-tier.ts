@@ -1,4 +1,5 @@
 import type { Lead, LeadMessage } from "@/lib/types";
+import { isBusinessListingSolicitation } from "@/lib/whatsapp-sender-role";
 import type { WhatsAppReplyDecision } from "@/lib/whatsapp-reply-decision";
 
 export const WHATSAPP_HANDOFF_TIER_VERSION = "v12_sales_ready_handoff";
@@ -134,6 +135,22 @@ export function classifyWhatsAppHandoffTier(input: {
   recentMessages: LeadMessage[];
   decision: WhatsAppReplyDecision;
 }): WhatsAppHandoffTierDecision {
+  const currentText = normalize(input.latestMessage);
+  const criticalIssue = safetyOrDamageIssue(currentText) || legalOrPaymentDispute(currentText) || authorityProblem(currentText);
+  const immediateDeadline = /\b(?:deadline (?:is )?(?:today|tonight|tomorrow)|must (?:complete|submit|finish|confirm|respond|start|resolve|rectify) (?:it )?by (?:today|tonight|tomorrow)|(?:must|need to) (?:respond|confirm|resolve|rectify) (?:today|tonight|tomorrow))\b/.test(currentText);
+  const knownClient = Boolean(input.lead.projectId || input.lead.wonDate ||
+    input.lead.conversationRoute === "existing_client" || input.decision.conversationIntent === "existing_client_project_message");
+  const listingOffer = !input.lead.intentManualOverride && !input.lead.deskSectionManualOverride && isBusinessListingSolicitation(input.latestMessage);
+  const pausedListingConversation = !input.lead.intentManualOverride && !input.lead.deskSectionManualOverride &&
+    input.decision.conversationIntent === "human_takeover_or_bot_paused" &&
+    input.recentMessages.some(m => m.direction === "inbound" && isBusinessListingSolicitation(m.body));
+  const routedNonSales = ["vendor_supplier_solicitation", "partnership_collaboration_outreach",
+    "existing_vendor_or_business_contact", "recruitment_job_enquiry", "spam_scam_irrelevant",
+    "wrong_number_or_general_chat"].includes(input.decision.conversationIntent);
+  if (!knownClient && (listingOffer || (!criticalIssue && (routedNonSales || pausedListingConversation)))) {
+    return {tier:"bot_handles_normally", reasons:["Non-sales business or contact enquiry"],
+      pauseRequired:false,notifyMarcus:false,botContinues:!input.lead.botPaused,version:WHATSAPP_HANDOFF_TIER_VERSION};
+  }
   if(input.decision.blackBoxTrace.awaitingDocumentContext===true && !input.decision.shouldReply && !input.decision.leadEligible){
     return {tier:"notify_marcus_continue_bot",notifyMarcus:true,pauseRequired:false,botContinues:true,reasons:["Document received without context"],version:WHATSAPP_HANDOFF_TIER_VERSION};
   }
@@ -141,7 +158,12 @@ export function classifyWhatsAppHandoffTier(input: {
     const reason=input.decision.blackBoxTrace.progressRequest===true?"Progress update requested":input.decision.blackBoxTrace.contactChannelCheck===true?"Confirm contact channel":input.decision.intent==="quotation_request"?"Quotation request":
       input.decision.intent==="appointment_request"?"Appointment request":
       input.decision.intent==="call_request"?"Explicit human request":"Human review required";
-    return {tier:"pause_and_escalate",notifyMarcus:true,pauseRequired:true,botContinues:false,reasons:[reason],version:WHATSAPP_HANDOFF_TIER_VERSION};
+    const reasons = [reason, immediateDeadline ? "Explicit imminent client deadline" : "",
+      seriousFrustration(currentText) ? "Serious client frustration" : "",
+      legalOrPaymentDispute(currentText) ? "Legal or payment dispute" : "",
+      safetyOrDamageIssue(currentText) ? "Safety or property-damage issue" : "",
+      authorityProblem(currentText) ? "Authority or approval enforcement issue" : ""].filter(Boolean);
+    return {tier:"pause_and_escalate",notifyMarcus:true,pauseRequired:true,botContinues:false,reasons,version:WHATSAPP_HANDOFF_TIER_VERSION};
   }
   const text = input.decision.blackBoxTrace.aiMove ? normalize(input.latestMessage) : conversationText(input.latestMessage, input.recentMessages);
   const intents = traceIntents(input.decision);
@@ -153,6 +175,7 @@ export function classifyWhatsAppHandoffTier(input: {
       notifyMarcus:false,botContinues:true,version:WHATSAPP_HANDOFF_TIER_VERSION};
   }
   const pauseReasons = [
+    immediateDeadline ? "Explicit imminent client deadline" : "",
     input.decision.conversationIntent === "existing_client_project_message" ? "Existing client project issue" : "",
     input.decision.conversationIntent === "human_takeover_or_bot_paused" ? "Human takeover requested" : "",
     explicitHumanRequest(text) ? "Explicit human request" : "",
@@ -205,4 +228,23 @@ export function classifyWhatsAppHandoffTier(input: {
     botContinues: true,
     version: WHATSAPP_HANDOFF_TIER_VERSION
   };
+}
+
+export function isUrgentHandoff(tier: WhatsAppHandoffTier, reasons: string[]) {
+  return tier === "pause_and_escalate" && reasons.some((reason) =>
+    /legal|payment dispute|safety|property.damage|authority or approval|serious client frustration|imminent client deadline/i.test(reason));
+}
+
+export function subjectFor(tier: WhatsAppHandoffTier, reasons: string[]) {
+  if (isUrgentHandoff(tier, reasons)) {
+    if (reasons.some((reason) => /legal|payment dispute/i.test(reason))) return "URGENT LIMM Dispute - Marcus Review Required";
+    if (reasons.some((reason) => /safety|damage/i.test(reason))) return "URGENT LIMM Safety Issue - Marcus Review Required";
+    if (reasons.some((reason) => /imminent client deadline/i.test(reason))) return "URGENT LIMM Client Deadline - Marcus Review Required";
+    if (reasons.some((reason) => /existing client/i.test(reason))) return "URGENT LIMM Client Issue - Bot Paused";
+    return "URGENT LIMM Chat - Bot Pause and Marcus Review";
+  }
+  if (reasons.some((reason) => /appointment/i.test(reason))) return "LIMM Qualified Lead - Appointment Interest";
+  if (reasons.some((reason) => /floor plan|site photo|project file/i.test(reason))) return "LIMM Qualified Lead - Project Files Received";
+  if (reasons.some((reason) => /quotation|proposal/i.test(reason))) return "LIMM Qualified Lead - Quotation Interest";
+  return tier === "pause_and_escalate" ? "LIMM Chat - Marcus Review Required" : "LIMM Qualified Lead - Marcus Notification";
 }
